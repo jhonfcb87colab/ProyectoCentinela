@@ -163,6 +163,120 @@ Cada interacción se marca como **Aceptada · Modificada · Rechazada**. La evid
 | **Cómo se verificó** | Todas las correcciones se ejecutaron y verificaron en el cuaderno: barrido de umbral solo en validación (celda 31), `shift(k)` sobre la serie completa con assert de rezagos no NaN (celda 13), curvas de la celda 28 con rebote de validación 99 % menor y brecha val−train −0,005, y la conclusión de la celda 40: «el MLP NO supera a la persistencia en exactitud ni en F1». |
 | **Evidencia de origen** | Sección 14 del cuaderno, tabla «Revisión posterior de la v2», fila «Aceptada y verificada» con los cinco hallazgos listados |
 
+### E-7
+
+| Campo | Registro |
+| --- | --- |
+| **ID** | E-7 |
+| **Fecha y hora** | 2026-11-16 (construcción de la Fase 2) |
+| **Fase · paso** | F2 · Paso 1 · Extracción de la modalidad imagen |
+| **Integrante que hizo la consulta** | John Fernando Cruz Becerra (entrega individual, se omite) |
+| **Herramienta y modelo** | Asistente de IA generativa · modelo no registrado en el cuaderno |
+| **Celda o *commit* afectado** | Celdas 4 y 5 del cuaderno (`# E-7`, llave `(id_municipio, anio, semestre)`) |
+| **Objetivo de la consulta** | «¿Cómo descargo imágenes Sentinel-2 por municipio y año?» |
+| **Indicación (resumen)** | Un chip por municipio-año para 2016–2022 |
+| **Qué devolvió la IA** | Un chip anual por municipio: 42 × 7 = 294 muestras |
+| **Datos compartidos con la IA** | Solo el listado de municipios y el rango de años; ninguna fila con datos personales |
+| **Decisión** | Modificada |
+| **Justificación** | 294 muestras no alcanzan el mínimo de 500 imágenes en 3 categorías que exige la guía. Se pasó al chip semestral con llave `(id_municipio, anio, semestre)`: 588 combinaciones posibles y 536 chips con escena útil, sin inventar datos |
+| **Cómo se verificó** | Celda 6: inventario de chips en disco, `assert` de llave única y conteo por clase; el cuaderno reporta 536 muestras y 3 clases pobladas |
+| **Evidencia de origen** | Sección 2.1 y 2.3 del cuaderno de la Fase 2 |
+
+### E-8
+
+| Campo | Registro |
+| --- | --- |
+| **ID** | E-8 |
+| **Fecha y hora** | 2026-11-16 |
+| **Fase · paso** | F2 · Paso 6 · Fusión de modalidades |
+| **Integrante que hizo la consulta** | John Fernando Cruz Becerra (entrega individual, se omite) |
+| **Herramienta y modelo** | Asistente de IA generativa · modelo no registrado en el cuaderno |
+| **Celda o *commit* afectado** | Celda 6 del cuaderno (`# E-8`, ensamblado multimodal) |
+| **Objetivo de la consulta** | «¿Cómo uno las dos modalidades?» |
+| **Indicación (resumen)** | Unir clima y producción por cultivo |
+| **Qué devolvió la IA** | Parear el clima por `(municipio, cultivo, ciclo, año)` y repetir una constante cuando faltara el dato |
+| **Datos compartidos con la IA** | Esquema de las tablas, sin filas |
+| **Decisión** | Rechazada |
+| **Justificación** | El clima no existe por cultivo: es del municipio. Repetir una constante crea una feature artificial y atribuye al cultivo un dato que no le corresponde. Se sustituyó por la llave `(id_municipio, anio, semestre)` con herencia declarada y partición agrupada |
+| **Cómo se verificó** | Celda 6: `assert` de llave única, `assert` de no solapamiento de grupos y medición de la fuga que produciría una partición aleatoria |
+| **Evidencia de origen** | Sección 2.1 y 2.3 del cuaderno de la Fase 2 |
+
+### E-9
+
+| Campo | Registro |
+| --- | --- |
+| **ID** | E-9 |
+| **Fecha y hora** | 2026-11-16 |
+| **Fase · paso** | F2 · Paso 4 · Partición de datos |
+| **Integrante que hizo la consulta** | John Fernando Cruz Becerra (entrega individual, se omite) |
+| **Herramienta y modelo** | Asistente de IA generativa · modelo no registrado en el cuaderno |
+| **Celda o *commit* afectado** | Celda 6 del cuaderno (`# E-9`, partición cronológica agrupada) |
+| **Objetivo de la consulta** | «Genera la partición 70/15/15» |
+| **Indicación (resumen)** | Partición aleatoria estratificada |
+| **Qué devolvió la IA** | `train_test_split` aleatorio con estratificación por clase |
+| **Datos compartidos con la IA** | Conteos por clase, sin filas |
+| **Decisión** | Rechazada |
+| **Justificación** | Con dos semestres por municipio-año, la partición aleatoria deja el mismo grupo a ambos lados del corte. Se sustituyó por partición cronológica (2016–2018 / 2019–2020 / 2021–2022) agrupada por `(id_municipio, anio)` con `assert` de no solapamiento |
+| **Cómo se verificó** | Celda 6: tres `assert` de intersección vacía entre grupos y medición de la fuga de la partición aleatoria sobre el mismo dataset |
+| **Evidencia de origen** | Sección 2.3 del cuaderno de la Fase 2 |
+
+### E-10
+
+| Campo | Registro |
+| --- | --- |
+| **ID** | E-10 |
+| **Fecha y hora** | 2026-11-16 |
+| **Fase · paso** | F2 · Paso 9 · Revisión contra la rúbrica |
+| **Integrante que hizo la consulta** | John Fernando Cruz Becerra (entrega individual, se omite) |
+| **Herramienta y modelo** | Asistente de IA generativa · modelo no registrado en el cuaderno |
+| **Celda o *commit* afectado** | Celdas 18, 26 y 32 del cuaderno (`# E-10`, ablación y umbral operativo) |
+| **Objetivo de la consulta** | «Valida el cuaderno contra la rúbrica» |
+| **Indicación (resumen)** | Revisar los cinco criterios antes de entregar |
+| **Qué devolvió la IA** | (1) la ablación debía compartir semilla y optimizador; (2) el umbral operativo no podía elegirse en prueba; (3) faltaba declarar la limitación de la atribución ecológica del chip |
+| **Datos compartidos con la IA** | Esquema del cuaderno y métricas agregadas |
+| **Decisión** | Aceptada y verificada |
+| **Justificación** | Los tres hallazgos coinciden con la metodología del curso: misma semilla y mismo optimizador en las cuatro configuraciones, umbral barrido solo en validación con costo FN:FP = 3:1, y limitación declarada en la sección 2.1 |
+| **Cómo se verificó** | Celdas 26 y 32: las cuatro configuraciones usan `semilla=SEED` y `AdamW`; el umbral se barre sobre validación y se aplica una sola vez a prueba |
+| **Evidencia de origen** | Secciones 5.3 y 6.1 del cuaderno de la Fase 2 |
+
+### E-11
+
+| Campo | Registro |
+| --- | --- |
+| **ID** | E-11 |
+| **Fecha y hora** | 2026-11-16 |
+| **Fase · paso** | F2 · Paso 1 · Catálogo de coordenadas |
+| **Integrante que hizo la consulta** | John Fernando Cruz Becerra (entrega individual, se omite) |
+| **Herramienta y modelo** | Asistente de IA generativa · modelo no registrado en el cuaderno |
+| **Celda o *commit* afectado** | Celda 4 del cuaderno (`# E-11`, auditoría del diccionario) y `coords_municipios_valle.csv` |
+| **Objetivo de la consulta** | «Dame el diccionario de coordenadas de los 42 municipios del Valle» |
+| **Indicación (resumen)** | Un diccionario `id → (nombre, lat, lon)` para descargar chips y clima |
+| **Qué devolvió la IA** | Un diccionario `coords_valle` con 41 entradas escritas a mano |
+| **Datos compartidos con la IA** | Solo la lista de nombres de municipios |
+| **Decisión** | Rechazada |
+| **Justificación** | Los ids DANE, los nombres y las coordenadas están corridos una posición: `76036` figura como «Alcalá» cuando el dataset lo asigna a Andalucía; `76150` y `76463` no existen; `76863` está duplicado y Tuluá desaparece. Como el nombre del PNG se construye con el id, cada imagen y cada fila de clima quedaron atribuidas al municipio equivocado. Se reemplazó por una tabla derivada del dataset (ids y nombres) y geocodificada con Nominatim |
+| **Cómo se verificó** | Celda 4: comparación contra la columna `id_municipio` del dataset → 40 de 41 ids con nombre distinto (97,6 %); celda 5: `assert` de 42 municipios, ids y nombres iguales al dataset y coordenadas completas |
+| **Evidencia de origen** | Sección 2.2 del cuaderno de la Fase 2; originales en `Archivos_Backup/dataset_imagenes_sentinel2_original/` |
+
+### E-12
+
+| Campo | Registro |
+| --- | --- |
+| **ID** | E-12 |
+| **Fecha y hora** | 2026-11-16 |
+| **Fase · paso** | F2 · Paso 5 · Rama temporal |
+| **Integrante que hizo la consulta** | John Fernando Cruz Becerra (entrega individual, se omite) |
+| **Herramienta y modelo** | Asistente de IA generativa · modelo no registrado en el cuaderno |
+| **Celda o *commit* afectado** | Celdas 22 y 24 del cuaderno (`# E-12`, RNN/LSTM/GRU y desvanecimiento) |
+| **Objetivo de la consulta** | «¿Basta una RNN simple para la serie climática?» |
+| **Indicación (resumen)** | Una sola RNN para la rama temporal |
+| **Qué devolvió la IA** | Una RNN simple, sin comparación ni evidencia del desvanecimiento |
+| **Datos compartidos con la IA** | Esquema de la serie, sin filas |
+| **Decisión** | Modificada |
+| **Justificación** | La rúbrica pide comparar arquitecturas y evidenciar el desvanecimiento del gradiente. Se añadieron LSTM y GRU con la misma partición y semilla, la norma del gradiente de `W_hh` y un experimento controlado de dependencia de largo alcance |
+| **Cómo se verificó** | Celda 24: norma del gradiente por modelo y exactitud a 5, 20, 50 y 100 pasos para las tres arquitecturas |
+| **Evidencia de origen** | Secciones 4.7 y 4.8 del cuaderno de la Fase 2 |
+
 Para cada interacción nueva se copia la ficha E-0 completa y se cambia su identificador. La ficha E-0 puede quedarse como molde vacío o borrarse: no cuenta como entrada.
 
 ## 4. Auditoría a la IA

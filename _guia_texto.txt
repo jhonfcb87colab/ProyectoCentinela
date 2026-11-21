@@ -1,0 +1,320 @@
+Actividad · Proyecto Centinela · Fase 2 (Módulo 2) — Arquitecturas Especializadas · USTA
+Universidad Santo Tomás · Maestría en Ciencia de Datos
+Profundización I: Redes Neuronales — Deep Learning · EA-N-F-004
+Proyecto Centinela · Fase 2
+Del MLP al Sistema Multimodal Especializado
+Módulo 2 · Arquitecturas de Redes Neuronales Especializadas (CNN · RNN · Fusión)
+Peso evaluativo 30 % (15 % + 15 %)
+46 horas
+Individual
+Fase 2 de 3
+Contexto
+Objetivos
+Mapa de la fase
+Datos
+Desarrollo
+Uso de IA
+Entrega
+Rúbrica
+Autoevaluación
+Recursos
+Esta actividad continúa un proyecto que ya está en marcha
+El Proyecto Centinela es un sistema de alerta temprana que el estudiante construye una sola vez y hace crecer a lo largo del curso. En la Fase 1 (Módulo 1) se levantó una línea base tabular con un Perceptrón Multicapa (MLP), que aplanó una de las dos modalidades en una tabla. En esta Fase 2 (Módulo 2) , el mismo problema y el mismo cliente se conservan, y el sistema da dos pasos: (i) reemplaza ese aplanamiento por la arquitectura especializada nativa de esa modalidad —convolucional para imagen, recurrente para series de tiempo— y (ii) incorpora por primera vez la segunda modalidad , para finalmente fusionar ambas en una sola predicción.
+Fase 1 · Módulo 1
+Línea base (MLP)
+Predicción del evento de riesgo a partir de características tabulares. Completada.
+Fase 2 · Módulo 2 · aquí
+Sistema multimodal
+CNN (imagen) + LSTM/GRU (serie) + fusión . La modalidad aplanada estrena arquitectura nativa y entra la segunda modalidad.
+Fase 3 · Módulo 3
+Flujo de datos y despliegue
+Industrializa sobre todo la rama visual para el despliegue offline (la temporal se sirve por API); GPU, precisión mixta y optimización para borde.
+Propósito, competencias y resultados de aprendizaje
+Propósito
+El ejercicio consiste en transformar la línea base de la Fase 1 en un sistema multimodal especializado : una rama de visión por computador que aprende de imágenes mediante aprendizaje por transferencia ( transfer learning ), una rama recurrente que captura dependencias temporales en una serie, y un mecanismo de fusión que integra ambas para producir la alerta. El estudiante justifica cada decisión arquitectónica con criterios técnicos y comunica los resultados a un cliente no especializado.
+Competencia troncal
+Aplicar los modelos de ciencia de datos a la solución eficiente de problemas en contextos reales para mejorar la eficiencia y la eficacia de un sistema.
+Resultados de aprendizaje (Módulo 2)
+Implementa modelos neuronales especializados para imágenes y series temporales.
+Integra la analogía biológica con la matemática de tensores, convoluciones y compuertas.
+Comunica resultados con rigor mediante visualizaciones y data storytelling .
+Mapa de la Fase 2
+La fase se compone de tres entregables encadenados. Las ramas A y B pueden desarrollarse en paralelo; la C las integra y requiere que ambas existan.
+Ejemplo resuelto — para calibrar el nivel, no para copiar. El curso publica un ejemplo resuelto de las tres ramas sobre un problema distinto al propio —el sistema multimodal del tulipán (Países Bajos): CNN con transfer learning sobre imágenes Sentinel-2, RNN/LSTM/GRU sobre el clima KNMI y una fusión honesta por parcela con ablación—, al nivel Estratégico de la rúbrica e incluyendo auditoría de IA, propuesta, bitácora e informe. Ese escenario queda vetado como entrega : continúa el ejemplo de la Fase 1 y ya está resuelto públicamente, así que no supera la compuerta de la Propuesta de Datos.
+Andamiaje opcional. El curso ofrece un notebook de andamiaje de la Fase 2 (PyTorch —recomendado— o Keras 3) con la estructura de las tres ramas y las funciones de graficación ya resueltas; no contiene la solución .
+Arquitectura multimodal del sistema Centinela
+Una rama de imagen procesada por una red convolucional y una rama de serie temporal procesada por una red recurrente convergen en una capa de fusión que produce la predicción de riesgo.
+CNN -->
+Imágenes
+rama A (crudas)
+CNN
+Transfer Learning
+embedding z img
+RNN -->
+Serie temporal
+rama B (ventanas)
+LSTM / GRU
+recurrente
+embedding z seq
+Fusión
+concatenación
+Predicción
+riesgo / alerta
+Figura 1. Arquitectura objetivo de la Fase 2: dos ramas especializadas producen vectores de representación ( embeddings ) que la capa de fusión integra para emitir la alerta. Es la imagen-guía que articula toda la actividad.
+Política de datos
+Libre elección, fuentes reales
+El estudiante conserva el problema y las fuentes definidas en la Propuesta de Datos de la Fase 1, ahora en su versión cruda: imágenes y serie completa. Se permiten fuentes no necesariamente colombianas .
+Requisito por rama
+Imagen: mínimo 500 imágenes en al menos 3 categorías. Serie: mínimo 1.000 observaciones secuenciales. Si una rama no aplica al problema elegido, se acuerda una alternativa con el docente.
+Prohibido Kaggle
+Quedan vetados los datasets y competencias de Kaggle y sus mirrors : son retos ya resueltos y con datos demasiado limpios. El detalle de fuentes válidas está en el Catálogo de Fuentes de Datos del curso.
+El escenario de referencia «Centinela del Café» combina imágenes de hoja (RoCoLe, rama A) con la serie climática del municipio (NASA POWER / IDEAM, rama B), donde la temperatura, la humedad y la lluvia condicionan el brote de roya. Sirve de ejemplo; el problema propio del estudiante se rige por la misma lógica multimodal.
+Honestidad sobre la alineación. En este escenario, imagen y clima solo se alinean a nivel agregado (región/periodo): RoCoLe no trae fecha ni GPS por imagen , así que no existe una clave genuina por muestra. Emparejar artificialmente cada hoja con una ventana climática, o adjuntar una feature climática constante a todas las muestras, es fuga de datos ( leakage ). La alineación agregada es aceptable si se declara con sus limitaciones ; el detalle se trabaja en la rama C.
+Desarrollo de la actividad
+A · Rama visual (CNN)
+B · Rama temporal (RNN)
+C · Fusión multimodal
+Meta de la rama A. Reemplazar el aplanamiento con que la Fase 1 redujo la imagen a una tabla por la arquitectura nativa de esta modalidad: una red convolucional preentrenada que aprende los filtros por sí misma. El núcleo conceptual es la convolución : un mismo filtro recorre la imagen detectando un patrón local (bordes, manchas, texturas) sin importar dónde aparezca.
+La operación de convolución
+Un filtro (o kernel ) \(K\) se desliza sobre la imagen \(I\); en cada posición calcula un producto punto que mide cuánto se parece la región a ese patrón:
+$$ S(i,j) = (I * K)(i,j) = \sum_{m}\sum_{n} I(i+m,\, j+n)\, K(m,n) $$
+Las librerías (PyTorch/Keras) implementan en realidad la correlación cruzada (no invierten el kernel ); por convención se la llama convolución. La convolución estricta usaría \(I(i-m,\, j-n)\).
+El tamaño del mapa de características de salida depende del tamaño de entrada \(W\), el tamaño del filtro \(K\), el relleno ( padding ) \(P\) y el paso ( stride ) \(S\):
+$$ O = \left\lfloor \dfrac{W - K + 2P}{S} \right\rfloor + 1 $$
+Operación de convolución
+Un filtro de 3 por 3 se desliza sobre una rejilla de entrada y produce una celda del mapa de características
+entrada I · ventana 3×3
+Σ I · K
+S ij
+mapa de
+características
+Figura 2. La convolución reutiliza el mismo filtro en toda la imagen (pesos compartidos, parameter sharing ), lo que reduce drásticamente los parámetros frente a un MLP y aporta equivarianza a la traslación: si el patrón se desplaza, su respuesta en el mapa se desplaza con él.
+Por qué un MLP no basta para imágenes. Conectar cada píxel a cada neurona haría explotar el número de parámetros y perdería la estructura espacial. La convolución la preserva y comparte pesos: ese es el salto conceptual de la Fase 1 a la Fase 2.
+Pasos de la rama A
+1 Análisis exploratorio de imágenes
+Distribución de clases, dimensiones, calidad, balance/desbalance; identificación de ruido visual, oclusiones y variabilidad de iluminación, con muestras representativas por clase.
+2 Selección y justificación de arquitectura
+Comparación de al menos dos arquitecturas preentrenadas (ResNet50, VGG16 o EfficientNet) por número de parámetros, profundidad, velocidad de inferencia y similitud con ImageNet. Decisión entre Feature Extraction (congelar pesos) y Fine-Tuning (reentrenar capas superiores) según tamaño y similitud del conjunto propio.
+3 Implementación
+Adaptación de la capa de clasificación final, aumento de datos ( data augmentation ) pertinente (rotación, volteo, acercamiento, brillo), partición 70/15/15 justificada, parada anticipada ( early stopping ) y puntos de control.
+Marco recomendado: PyTorch (como los cuadernos del curso); Keras 3 se admite como alternativa.
+4 Evaluación e interpretabilidad
+Matriz de confusión, precisión/recall/F1 por clase, análisis de errores con ejemplos visuales y Grad-CAM —que eleva la evaluación al nivel Estratégico— para verificar que la red mira la región correcta (la lesión, no el fondo).
+transfer_learning.py
+Python · PyTorch
+# Transfer Learning — extracción de características (PyTorch)
+import torch.nn as nn
+from torchvision import models
+base = models. resnet50 (weights=models.ResNet50_Weights.DEFAULT)
+for p in base. parameters ():
+p.requires_grad = False # se congelan los pesos preentrenados
+base.fc = nn. Linear (base.fc.in_features, n_clases) # solo se entrena la cabeza nueva
+La optimización para borde se trabaja en la Fase 3. La cuantización, la poda y la destilación —orientadas al despliegue offline en dispositivos con recursos limitados— quedan fuera del alcance de esta fase y se abordan en la Fase 3, donde se industrializa principalmente la rama visual.
+Cómputo en Colab y checkpointing . La fase exige entregar los pesos entrenados ( .pth , el state_dict de PyTorch; o .keras / .weights.h5 si se usa Keras 3) y el entrenamiento de la CNN puede no caber en una sola sesión de Google Colab por su cuota de uso. Conviene guardar puntos de control ( checkpoints ) periódicos en Google Drive y reanudar desde ellos.
+Meta de la rama B. Modelar la serie temporal del problema (clima, demanda, casos) con arquitecturas recurrentes que recuerdan el pasado. El reto central es el desvanecimiento del gradiente : por qué una RNN simple olvida y cómo las compuertas de LSTM y GRU lo mitigan.
+La recurrencia y su talón de Aquiles
+Una RNN simple actualiza su estado oculto \(h_t\) combinando la entrada actual con la memoria previa:
+$$ h_t = \tanh\!\left(W_{hh}\,h_{t-1} + W_{xh}\,x_t + b_h\right) $$
+Al retropropagar a través de muchos pasos (BPTT), el gradiente se vuelve un producto de matrices jacobianas ; si sus normas son menores que 1, decae exponencialmente y la red no aprende dependencias largas:
+$$ \dfrac{\partial h_t}{\partial h_k} = \prod_{\tau=k+1}^{t} \dfrac{\partial h_\tau}{\partial h_{\tau-1}} \;\xrightarrow[\;t-k \text{ grande}\;]{}\; 0 $$
+Celda LSTM
+Celda LSTM con compuerta de olvido, de entrada y de salida actuando sobre el estado de celda
+Celda LSTM
+C t−1
+C t
+×
+olvido f t
++
+entrada i t ⊙ C̃ t
+×
+salida o t
+tanh
+x t , h t−1
+x t , h t−1
+h t
+Figura 3. La autopista del estado de celda (de C t−1 a C t ) permite que la información fluya casi sin alteración: la compuerta de olvido f t multiplica lo que se conserva, la de entrada i t suma lo que se escribe y la de salida o t lee tanh(C t ) para emitir h t . Las tres compuertas (f t , i t , o t ) se calculan a partir de [h t−1 , x t ] —como detallan las ecuaciones de abajo—; el diagrama resalta solo el flujo del estado de celda. Así se mitiga el desvanecimiento del gradiente.
+Las compuertas, formalmente
+LSTM
+$$\begin{aligned}
+f_t &= \sigma(W_f[h_{t-1},x_t]+b_f)\\
+i_t &= \sigma(W_i[h_{t-1},x_t]+b_i)\\
+\tilde{C}_t &= \tanh(W_C[h_{t-1},x_t]+b_C)\\
+C_t &= f_t \odot C_{t-1} + i_t \odot \tilde{C}_t\\
+o_t &= \sigma(W_o[h_{t-1},x_t]+b_o)\\
+h_t &= o_t \odot \tanh(C_t)
+\end{aligned}$$
+GRU
+$$\begin{aligned}
+z_t &= \sigma(W_z[h_{t-1},x_t]+b_z)\\
+r_t &= \sigma(W_r[h_{t-1},x_t]+b_r)\\
+\tilde{h}_t &= \tanh(W[r_t \odot h_{t-1},\,x_t]+b)\\
+h_t &= z_t\odot h_{t-1} + (1-z_t) \odot \tilde{h}_t
+\end{aligned}$$
+La GRU fusiona memoria y estado oculto y usa menos parámetros: más eficiente, frecuentemente comparable en desempeño. Con \(z_t\approx 1\) se conserva la memoria; es la convención de nn.GRU (Cho et al., 2014). Algunos textos (Olah, 2015) intercambian \(z_t\) y \(1-z_t\).
+Pasos de la rama B
+1 Análisis exploratorio de la serie
+Tendencia, estacionalidad y ruido; estadísticas móviles y autocorrelación (ACF/PACF); detección de atípicos, faltantes y periodicidades. Justificación del uso de modelos recurrentes frente a alternativas clásicas (ARIMA).
+2 Preprocesamiento y ventaneo
+Normalización; construcción de secuencias con ventana deslizante de un tamaño de referencia (p. ej. 14 pasos); explorar otros tamaños (7, 30) es opcional . Partición que respeta el orden temporal ; variables exógenas si aplica (día de semana, festivos, indicadores).
+3 Implementación comparativa
+Entrenamiento obligatorio de LSTM y GRU , con una RNN simple solo como contraste para evidenciar el desvanecimiento (no es un barrido de tres arquitecturas). Hiperparámetros comparables (estado oculto 64–128, tasa de aprendizaje ≈ 0,001, tamaño de lote 32) y parada anticipada ( early stopping ).
+4 Evaluación y evidencia del desvanecimiento
+Comparación con RMSE, MAE y MAPE; predicciones vs. valores reales. Para evidenciar el desvanecimiento basta una vía: una traza de las normas de gradiente o la diferencia de desempeño de la RNN frente a LSTM/GRU en dependencias largas (opcionalmente con una secuencia sintética larga). Se justifica cuándo usar cada celda.
+celdas_recurrentes.py
+Python · PyTorch
+# Comparativa de celdas recurrentes (PyTorch)
+import torch.nn as nn
+rnn = nn. RNN (n_feat, hidden, batch_first= True ) # sufre desvanecimiento
+lstm = nn. LSTM (n_feat, hidden, batch_first= True ) # compuertas f, i, o
+gru = nn. GRU (n_feat, hidden, batch_first= True ) # compuertas z, r (más liviana)
+Meta de la rama C. Integrar las dos ramas en un único predictor . Cada rama produce un vector de representación ( embedding ); la fusión los combina para que el sistema decida usando, a la vez, lo que ve y lo que recuerda .
+Fusión tardía (recomendada como base)
+Cada rama se entrena hasta producir su embedding ; ambos se concatenan y una pequeña cabeza densa emite la predicción:
+$$ \hat{y} = \sigma\!\left(W_{\text{fus}}\,[\,z_{img} \,\Vert\, z_{seq}\,] + b_{\text{fus}}\right) $$
+donde \(z_{img}\) proviene de la CNN, \(z_{seq}\) de la red recurrente, y \(\Vert\) denota concatenación. La fusión temprana (combinar antes de procesar) y la fusión por atención se admiten como extensiones de nivel avanzado.
+Fusión multimodal
+Dos representaciones vectoriales se concatenan y pasan por una cabeza densa que produce la predicción
+z img
+z seq
+concat
+Dense
+ŷ
+Figura 4. Fusión tardía por concatenación de embeddings . Es la estrategia de partida por su simplicidad y porque permite diagnosticar el aporte de cada modalidad por separado.
+Pasos de la rama C
+1 Alineación de las modalidades (la decisión más importante)
+Definir la clave de alineación : qué campo (entidad), fecha e identificador unen la imagen con la serie. El ideal es el co-registro real por muestra —misma entidad, misma ventana espaciotemporal—, p. ej. unidad = (finca, semana) cuando hay datos georreferenciados y fechados (típicamente recolectados por el estudiante). Cuando esa clave no existe (como en RoCoLe, sin fecha ni GPS por imagen), la alineación agregada (región/periodo) es aceptable si se declara con sus limitaciones ; lo que no se admite es el pareo artificial por muestra ni una feature climática constante (ambos son fuga de datos).
+2 Construcción del modelo fusionado
+Reutilización de las ramas A y B como extractores de embeddings , concatenación y cabeza densa de decisión; entrenamiento conjunto o por etapas, con regularización.
+3 Estudio de ablación
+Comparación de tres modelos: solo imagen , solo serie y fusionado . La pregunta a responder es cuánto y cuándo aporta cada modalidad.
+4 Comunicación al cliente
+Visualizaciones estáticas comentadas (bastan para el nivel Autónomo) o, como bonus , un dashboard interactivo (Plotly, Streamlit o Dash), más un informe que narre el valor del sistema integrado para la toma de decisiones, en lenguaje no técnico.
+Criterio de honestidad. Si el modelo fusionado no supera a la mejor rama individual, eso también es un hallazgo válido: se documenta y se discute por qué (modalidad redundante, desalineación, datos insuficientes). Un resultado negativo bien analizado vale más que una mejora inventada.
+Uso responsable de la IA (transversal)
+El uso de IA generativa está permitido y se espera. La integridad no se sostiene prohibiéndola, sino formando el criterio para usarla bien: pedir, verificar, corregir y rendir cuentas. Tres mecanismos atraviesan toda la fase.
+Bitácora de IA
+Registro de cada interacción relevante: qué se pidió, qué devolvió la IA y qué se aceptó, modificó o rechazó , con su justificación. Las decisiones de rechazo y modificación son las que más valor evidencian.
+Sustentación oral
+Sesión sincrónica breve donde el estudiante defiende sus decisiones de arquitectura, datos y métricas. Verifica autoría y comprensión real más allá del entregable.
+Auditoría a la IA
+Documentación y corrección de al menos un caso en que la IA falló (p. ej. una capa con dimensiones incompatibles, una métrica mal interpretada o una fuga de datos sugerida).
+Entregables, modalidad y tiempos
+Productos
+Notebook ejecutable (.ipynb) con las ramas A, B y la fusión C, documentado.
+Informe técnico único (PDF, máx. 8 páginas) con metodología, resultados, ablación y limitaciones de las tres ramas.
+Visualizaciones estáticas comentadas para el cliente ( dashboard interactivo opcional/bonus).
+Pesos de los modelos entrenados (.pth, o .keras si se usa Keras 3).
+Bitácora de IA diligenciada.
+Carpeta comprimida: Apellido_Nombre_Centinela_Fase2.zip . La sustentación se agenda aparte.
+Tiempo de desarrollo · 46 horas
+Tipo de trabajo | Horas |
+Acompañado directo | 5 |
+Acompañado indirecto | 4 |
+Autónomo independiente | 37 |
+Autónomo colaborativo | 0 |
+Total | 46 |
+Modalidad: individual. Peso: 30 % del curso, registrado como las dos actividades del esquema oficial —Actividad 2.1, rama visual (15 %), y Actividad 2.2, rama temporal (15 %)—, ambas calificadas con esta rúbrica unificada (ramas A + B + C). La Fase 2 integra las Actividades 2.1 y 2.2.
+✅ Antes de entregar
+Conviene revisar que el envío cumpla todos estos puntos. Sin todos los entregables la actividad puede quedar incompleta (Nivel Nulo = sin entrega).
+Notebook ejecutable (.ipynb) con las ramas A (CNN), B (LSTM/GRU) y la fusión C , documentado y que se ejecuta de principio a fin.
+Informe técnico único en PDF (máx. 8 páginas) con metodología, resultados, ablación y limitaciones de las tres ramas.
+Visualizaciones estáticas comentadas para el cliente ( dashboard interactivo opcional/bonus).
+Pesos de los modelos entrenados ( .pth , o .keras si se usa Keras 3).
+Bitácora de IA diligenciada (Aceptada / Modificada / Rechazada, con su motivo).
+Empaque en un único archivo: Apellido_Nombre_Centinela_Fase2.zip (o enlace a un repositorio GitHub ).
+Recordatorio: la sustentación oral se agenda aparte (no va dentro del .zip). El Nivel Nulo (0,0) corresponde a la ausencia de entrega del producto.
+Rúbrica de evaluación
+Niveles de desempeño: Estratégico (4,6–5,0) · Autónomo (4,0–4,5) · Básico (3,0–3,9) · Inicial (1,0–2,9) · Nulo — sin entrega (0,0). Los pesos suman 100 %.
+Resumen claro por criterio
+En una mirada: qué se espera de cada criterio y la evidencia mínima para aprobar (nivel Básico). El detalle por nivel está en la tabla de abajo.
+Bandas:
+Estratégico 4,6–5,0
+Autónomo 4,0–4,5
+Básico 3,0–3,9
+Inicial 1,0–2,9
+Nulo 0,0
+Aprueba con ≥ 3,0
+1. Rama visual — CNN y Transfer Learning
+20 %
+Qué se espera: comparar 2 arquitecturas preentrenadas, justificar Feature Extraction vs Fine-Tuning con evidencia y aportar Grad-CAM.
+Evidencia mínima para aprobar: una CNN preentrenada que entrena y clasifica, aunque se use una sola arquitectura con justificación superficial.
+2. Rama temporal — LSTM/GRU (RNN de contraste)
+20 %
+Qué se espera: LSTM y GRU más una RNN simple de contraste, con evidencia del desvanecimiento y decisión razonada GRU vs LSTM.
+Evidencia mínima para aprobar: al menos una celda con compuertas que entrena respetando el orden temporal, aunque falte la RNN de contraste o la evidencia del desvanecimiento.
+3. Fusión, ablación y alineación legítima
+30 %
+Qué se espera: clave de alineación legítima entre modalidades, fusión funcional con ablación (solo-imagen / solo-serie / fusionado) y análisis honesto del aporte de cada una.
+Evidencia mínima para aprobar: una fusión que concatena y funciona, aunque sin estudio de ablación o con alineación agregada sin declarar sus limitaciones.
+4. Uso responsable de IA
+15 %
+Qué se espera: bitácora con decisiones deliberadas (Aceptada/Modificada/Rechazada), defensa de cada decisión en la sustentación y una auditoría que corrige un fallo no trivial.
+Evidencia mínima para aprobar: un registro superficial, titubeos en la sustentación y una auditoría débil o genérica.
+5. Comunicación de resultados
+15 %
+Qué se espera: visualizaciones estáticas claras para audiencia no técnica e informe con narrativa, recomendaciones accionables y citación APA correcta.
+Evidencia mínima para aprobar: visualizaciones básicas e informe con estructura incompleta y recomendaciones genéricas.
+Criterio (peso) |
+Estratégico (4,6–5,0) |
+Autónomo (4,0–4,5) |
+Básico (3,0–3,9) |
+Inicial (1,0–2,9) |
+1. Rama visual — CNN y Transfer Learning (20 %) |
+Compara 2 arquitecturas preentrenadas analizando parámetros, profundidad y velocidad de inferencia; justifica Feature Extraction vs Fine-Tuning con evidencia empírica; aporta Grad-CAM. |
+Compara 2 arquitecturas; justifica la estrategia según tamaño/similitud con ImageNet; data augmentation y evaluación por clase correctas. |
+Usa una sola arquitectura sin comparación rigurosa; justificación superficial; no distingue las estrategias de Transfer Learning. |
+Selecciona arquitectura sin justificación o con error grave (p. ej. MLP para imágenes). |
+2. Rama temporal — LSTM/GRU (RNN de contraste) (20 %) |
+Implementa LSTM y GRU con ventana de referencia justificada y RNN simple de contraste; evidencia el desvanecimiento (normas de gradiente o diferencia de desempeño en dependencias largas); decide GRU vs LSTM con criterio. |
+Implementa LSTM y GRU correctamente más la RNN de contraste; respeta el orden temporal; compara con 2+ métricas e interpreta. |
+Implementa solo una celda con compuertas, o prescinde de la RNN de contraste, o no aporta evidencia del desvanecimiento. |
+Mezcla datos temporales (sin respetar el orden), confunde las arquitecturas o ninguna celda con compuertas funciona. |
+3. Fusión, ablación y alineación legítima (30 %) |
+Demuestra la clave de alineación entre modalidades (qué campo/fecha/id las une), con co-registro por muestra cuando hay datos georreferenciados y fechados; fusión funcional con ablación (solo-imagen / solo-serie / fusionado) y análisis honesto del aporte de cada modalidad, incluso resultados negativos. |
+Fusión funcional comparada frente a al menos una rama individual; declara la alineación agregada (región/periodo) con sus limitaciones; interpretación correcta. |
+Concatena sin estudio de ablación, o usa alineación agregada sin declarar sus limitaciones. |
+Fusión no funcional o ausente; pareo artificial por muestra o feature climática constante (fuga de datos) sin advertirlo. |
+4. Uso responsable de IA (15 %) |
+Bitácora con decisiones deliberadas (casos Modificada/Rechazada bien fundamentados); defiende cada decisión como propia en la sustentación; auditoría con un fallo no trivial corregido. |
+Bitácora completa y verificada; sustenta la mayoría de sus decisiones; la auditoría documenta y corrige un fallo real. |
+Registro superficial; titubea en la sustentación; auditoría débil o genérica. |
+Bitácora ausente o señales de delegación ciega; no defiende sus decisiones. |
+5. Comunicación de resultados (15 %) |
+Comunicación profesional; visualizaciones estáticas claras y, como bonus , dashboard interactivo; informe con narrativa, recomendaciones accionables y citación APA correcta. |
+Visualizaciones estáticas bien comentadas para audiencia no técnica; informe claro y bien estructurado con recomendaciones. |
+Visualizaciones básicas; informe con estructura incompleta; recomendaciones genéricas. |
+Visualizaciones ausentes o ilegibles; informe desorganizado o sin recomendaciones. |
+Nivel Nulo (0,0): sin entrega del producto. En el Criterio 4 constituye además falta de integridad ocultar el uso de IA o presentar como propio material que no se comprende ni se puede defender.
+Calculadora de autoevaluación
+El estudiante selecciona, con honestidad, el nivel que mejor describe su entregable en cada criterio. La nota estimada se calcula en vivo con los pesos de la rúbrica oficial. Conviene usarla para detectar qué mejorar antes de entregar.
+Herramienta orientativa. Esta autoevaluación se basa en la rúbrica oficial, pero la calificación definitiva la asigna el docente ; no reemplaza la sustentación ni la revisión del entregable.
+Nota estimada
+0,0
+/5,0
+—
+Falta seleccionar un nivel en cada criterio
+Reiniciar
+Entregables
+0/5 listos
+Sin todos los entregables la actividad puede quedar incompleta (Nivel Nulo = sin entrega).
+Recursos de consulta
+Referencia (APA 7) | Aporte a la fase | Enlace |
+He, K., Zhang, X., Ren, S. y Sun, J. (2016). Deep residual learning for image recognition. En Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR) (pp. 770–778). IEEE. https://doi.org/10.1109/CVPR.2016.90 | ResNet: conexiones residuales, base del aprendizaje por transferencia de la rama A. | doi.org/10.1109/CVPR.2016.90 |
+Tan, M. y Le, Q. V. (2019). EfficientNet: Rethinking model scaling for convolutional neural networks. En Proceedings of the 36th International Conference on Machine Learning (Vol. 97, pp. 6105–6114). PMLR. https://proceedings.mlr.press/v97/tan19a.html | Escalado compuesto; arquitectura candidata eficiente para el borde. | PMLR |
+Selvaraju, R. R., Cogswell, M., Das, A., Vedantam, R., Parikh, D. y Batra, D. (2017). Grad-CAM: Visual explanations from deep networks via gradient-based localization. En 2017 IEEE International Conference on Computer Vision (ICCV) (pp. 618–626). IEEE. https://doi.org/10.1109/ICCV.2017.74 | Interpretabilidad visual exigida en la rama A. | doi.org/10.1109/ICCV.2017.74 |
+Hochreiter, S. y Schmidhuber, J. (1997). Long short-term memory. Neural Computation , 9 (8), 1735–1780. https://doi.org/10.1162/neco.1997.9.8.1735 | LSTM: el estado de celda y las compuertas que mitigan el desvanecimiento del gradiente. | doi.org/10.1162/neco.1997.9.8.1735 |
+Cho, K., van Merriënboer, B., Gulcehre, C., Bahdanau, D., Bougares, F., Schwenk, H. y Bengio, Y. (2014). Learning phrase representations using RNN encoder–decoder for statistical machine translation. En Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing (EMNLP) (pp. 1724–1734). Association for Computational Linguistics. https://doi.org/10.3115/v1/D14-1179 | GRU: compuertas de actualización y reinicio (convención de nn.GRU ). | doi.org/10.3115/v1/D14-1179 |
+Goodfellow, I., Bengio, Y. y Courville, A. (2016). Deep learning . MIT Press. https://www.deeplearningbook.org | Fundamento teórico de convoluciones (Cap. 9) y modelado de secuencias (Cap. 10). | deeplearningbook.org |
+Baltrušaitis, T., Ahuja, C. y Morency, L.-P. (2019). Multimodal machine learning: A survey and taxonomy. IEEE Transactions on Pattern Analysis and Machine Intelligence , 41 (2), 423–443. https://doi.org/10.1109/TPAMI.2018.2798607 | Taxonomía de fusión (temprana/tardía) para la rama C. | doi.org/10.1109/TPAMI.2018.2798607 |
+Documentación oficial sugerida: PyTorch · aprendizaje por transferencia · TensorFlow · aprendizaje por transferencia · TensorFlow · series de tiempo .
+Material del curso: material principal del Módulo 2 · ruta de aprendizaje del Módulo 2 · notebook de andamiaje de la Fase 2 (Colab) · ejemplo resuelto (Colab) .
+Lugar de esta actividad en el curso
+Documento maestro
+Proyecto Integrador: Centinela — define las tres fases, la política de datos y la integridad de IA.
+Fase anterior
+Fase 1 (Módulo 1): línea base con MLP sobre datos tabulares.
+Fase siguiente
+Fase 3 (Módulo 3): industrializa sobre todo la rama visual para el despliegue offline (la temporal se sirve por API); flujo de datos con GPU, precisión mixta y optimización para el borde.
+Universidad Santo Tomás · Maestría en Ciencia de Datos
+Profundización I: Redes Neuronales — Deep Learning (EA-N-F-004) · Experto temático: Javier Mauricio Sierra
+Proyecto Centinela · Fase 2 — Arquitecturas de Redes Neuronales Especializadas. Material de aprendizaje autónomo. Metodología «Ingeniería de Trinchera»: si una arquitectura no corre en Google Colab, no existe.

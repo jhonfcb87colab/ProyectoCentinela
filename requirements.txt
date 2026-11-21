@@ -1,0 +1,35 @@
+# =========================================================================
+# DEPENDENCIAS PROYECTO CENTINELA - FASE 2 (Python 3.11)
+# =========================================================================
+
+# Núcleo científico y manipulación tabular (NumPy < 2 para compatibilidad ABI)
+numpy>=1.26.0,<2.0.0
+pandas>=2.1.4,<2.3.0
+scipy>=1.11.0,<1.15.0
+
+# APIs Satelitales y Procesamiento Geoespacial / Imágenes (Rama A)
+pystac-client>=0.7.5,<0.9.0
+planetary-computer>=1.0.0
+rasterio>=1.3.9,<1.5.0
+pillow>=10.0.0
+
+# Motores habituales para lectura de datasets climáticos/satelitales en Xarray
+xarray>=2023.12.0,<2025.0.0
+netCDF4>=1.6.5,<1.8.0
+
+# Deep Learning y Machine Learning (Ramas A, B y C)
+torch>=2.1.0,<2.6.0
+torchvision>=0.16.0,<0.21.0
+scikit-learn>=1.3.0,<1.6.0
+
+# Visualización, I/O y Soporte para Jupyter / VS Code
+matplotlib>=3.8.0
+seaborn>=0.13.0
+openpyxl>=3.1.2
+requests>=2.31.0
+ipykernel>=6.25.0
+nbformat>=5.9.0
+nbconvert>=7.14.0
+
+
+##  pip install -r requirements.txt

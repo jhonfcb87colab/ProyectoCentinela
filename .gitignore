@@ -1,0 +1,42 @@
+# Denegar el deploy de Librerias
+*venv
+
+# Datos, modelos y salidas: nunca al repositorio
+*.parquet
+##*.csv
+!entrega/*.csv
+*.joblib
+*.pkl
+*.zip
+*.geojson
+*.shp
+
+# Imágenes, datos ráster y carpetas de datasets locales
+##*.png
+##*.jpg
+##*.jpeg
+*.tiff
+*.tif
+*.bmp
+*.gif
+*.webp
+dataset_imagenes*/
+dataset_imagenes_historico/
+
+# Exportaciones con salidas: nunca. Los .ipynb se suben, pero sin salidas
+#*.html
+*.dbc
+.ipynb_checkpoints/
+
+# Seguridad: sales, claves y carpetas privadas
+SEGURIDAD/
+PRIVADO/
+*.key
+sal_*.txt
+clave_*.txt
+
+# Python y temporales
+__pycache__/
+*.pyc
+#temporal/
+*.tmp

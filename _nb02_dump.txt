@@ -1,0 +1,477 @@
+########## CELL 0 [markdown] ##########
+## Fase numero 2 del proyecto centinela 
+
+########## CELL 1 [code] ##########
+import random, hashlib, json, platform, datetime, io
+import numpy as np
+import pandas as pd
+import requests
+import matplotlib
+import matplotlib.pyplot as plt
+
+ENDPOINT = 'https://www.datos.gov.co/api/v3/views/8xap-gecf/query.json'
+META_URL = 'https://www.datos.gov.co/api/views/8xap-gecf.json'
+
+fecha_descarga = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+resp = requests.get(ENDPOINT, timeout=120)
+resp.raise_for_status()
+raw_bytes = resp.content
+sha256_crudo = hashlib.sha256(raw_bytes).hexdigest()
+
+meta = requests.get(META_URL, timeout=60).json()
+
+df = pd.DataFrame(json.loads(raw_bytes))
+df = df.drop(columns=[c for c in df.columns if c.startswith(':')])
+df['produccion_toneladas'] = pd.to_numeric(df['produccion_toneladas'], errors='coerce')
+df['anio'] = pd.to_numeric(df['anio'], errors='coerce')
+df = df.dropna(subset=['produccion_toneladas', 'anio']).reset_index(drop=True)
+
+# Calidad: duplicados de la clave (id_municipio, cultivo, ciclo, anio)
+clave = ['id_municipio', 'cultivo', 'ciclo', 'anio']
+duplicados_exactos = int(df.duplicated().sum())
+duplicados_clave = int(df.duplicated(clave).sum())
+df = df.drop_duplicates().reset_index(drop=True)
+df = df.groupby(clave, as_index=False)['produccion_toneladas'].mean()
+# Recuperar atributos descriptivos de la clave
+atributos = (pd.DataFrame(json.loads(raw_bytes))
+             .drop_duplicates(subset=['id_municipio', 'cultivo', 'ciclo'])[['id_municipio', 'municipio', 'subregion', 'cultivo', 'ciclo']])
+df = df.merge(atributos, on=['id_municipio', 'cultivo', 'ciclo'], how='left')
+print(f'Duplicados exactos eliminados: {duplicados_exactos}')
+print(f'Duplicados de clave (id_municipio, cultivo, ciclo, anio) detectados: {duplicados_clave} (se promedian)')
+print(f'Dimensiones: {df.shape}')
+print(f'Rango de años: {int(df.anio.min())}–{int(df.anio.max())}')
+print(f'Municipios: {df.municipio.nunique()} | Cultivos: {df.cultivo.nunique()} | Ciclos: {sorted(df.ciclo.unique())}')
+print('\nFaltantes por columna:')
+print(df.isna().sum().to_string())
+print('\nEstadísticas de la producción (toneladas):')
+print(df.produccion_toneladas.describe().round(1).to_string())
+df.head()
+>>> OUT: Duplicados exactos eliminados: 39
+Duplicados de clave (id_municipio, cultivo, ciclo, anio) detectados: 58 (se promedian)
+Dimensiones: (9934, 7)
+Rango de años: 2000–2022
+Municipios: 42 | Cultivos: 38 | Ciclos: ['Anual', 'Semestre 1', 'Semestre 2']
+
+Faltantes por columna:
+id_municipio            0
+cultivo                 0
+ciclo                   0
+anio                    0
+produccion_toneladas    0
+municipio               0
+subregion               0
+
+Estadísticas de la producción (toneladas):
+count      9934.0
+mean       1644.6
+std        5294.2
+min           0.0
+25%          60.0
+50%         200.0
+75%         960.0
+max      105000.0
+
+>>> OUT:   id_municipio   cultivo  ciclo  anio  produccion_toneladas municipio  \
+0        76001  Aguacate  Anual  2000                  48.0      Cali   
+1        76001  Aguacate  Anual  2001                  70.0      Cali   
+2        76001  Aguacate  Anual  2002                  70.0      Cali   
+3        76001  Aguacate  Anual  2003                  78.0      Cali   
+4        76001  Aguacate  Anual  2004                 107.0      Cali   
+
+  subregion  
+0       Sur  
+1       Sur  
+2       Sur  
+3       Sur  
+4       Sur  
+########## CELL 2 [code] ##########
+coords_valle = {
+    '76001': {'nombre': 'Cali', 'lat': 3.4372, 'lon': -76.5225},
+    '76036': {'nombre': 'Alcalá', 'lat': 4.5772, 'lon': -75.9758},
+    '76041': {'nombre': 'Andalucía', 'lat': 4.2981, 'lon': -76.0825},
+    '76054': {'nombre': 'Ansermanuevo', 'lat': 4.4347, 'lon': -75.9083},
+    '76100': {'nombre': 'Argelia', 'lat': 4.6931, 'lon': -76.2411},
+    '76109': {'nombre': 'Bolívar', 'lat': 4.1561, 'lon': -76.2081},
+    '76111': {'nombre': 'Buenaventura', 'lat': 3.8801, 'lon': -77.0312},
+    '76113': {'nombre': 'Guadalajara de Buga', 'lat': 3.9009, 'lon': -76.3048},
+    '76122': {'nombre': 'Bugalagrande', 'lat': 4.1681, 'lon': -76.3986},
+    '76126': {'nombre': 'Caicedonia', 'lat': 4.3211, 'lon': -75.7192},
+    '76130': {'nombre': 'Calima (El Darién)', 'lat': 3.7194, 'lon': -76.6711},
+    '76147': {'nombre': 'Candelaria', 'lat': 3.4811, 'lon': -76.4889},
+    '76150': {'nombre': 'Cartago', 'lat': 4.7451, 'lon': -75.9149},
+    '76243': {'nombre': 'Dagua', 'lat': 3.5414, 'lon': -76.6961},
+    '76246': {'nombre': 'El Águila', 'lat': 4.7469, 'lon': -75.8344},
+    '76248': {'nombre': 'El Cairo', 'lat': 4.7508, 'lon': -75.9919},
+    '76250': {'nombre': 'El Cerrito', 'lat': 3.6425, 'lon': -76.4822},
+    '76275': {'nombre': 'El Dovio', 'lat': 4.8581, 'lon': -75.8756},
+    '76306': {'nombre': 'Florida', 'lat': 3.4158, 'lon': -76.5889},
+    '76318': {'nombre': 'Ginebra', 'lat': 3.5936, 'lon': -76.5364},
+    '76364': {'nombre': 'Guacarí', 'lat': 3.9669, 'lon': -76.3275},
+    '76377': {'nombre': 'Jamundí', 'lat': 3.2558, 'lon': -76.5361},
+    '76400': {'nombre': 'La Cumbre', 'lat': 3.5431, 'lon': -76.6083},
+    '76463': {'nombre': 'La Unión', 'lat': 4.4533, 'lon': -75.9556},
+    '76497': {'nombre': 'La Victoria', 'lat': 4.5519, 'lon': -75.9619},
+    '76520': {'nombre': 'Obando', 'lat': 3.5394, 'lon': -76.3036},
+    '76563': {'nombre': 'Palmira', 'lat': 3.4075, 'lon': -76.4850},
+    '76606': {'nombre': 'Pradera', 'lat': 3.8808, 'lon': -76.3317},
+    '76622': {'nombre': 'Restrepo', 'lat': 4.0131, 'lon': -76.1089},
+    '76670': {'nombre': 'Riofrío', 'lat': 4.4128, 'lon': -75.9603},
+    '76736': {'nombre': 'Roldanillo', 'lat': 3.9069, 'lon': -76.1367},
+    '76823': {'nombre': 'San Pedro', 'lat': 4.1706, 'lon': -76.1511},
+    '76828': {'nombre': 'Sevilla', 'lat': 3.8342, 'lon': -76.1111},
+    '76834': {'nombre': 'Toro', 'lat': 4.0846, 'lon': -76.1954},
+    '76845': {'nombre': 'Trujillo', 'lat': 4.5761, 'lon': -75.7664},
+    '76863': {'nombre': 'Tuluá', 'lat': 4.5764, 'lon': -75.9819},
+    '76869': {'nombre': 'Ulloa', 'lat': 4.3853, 'lon': -76.4800},
+    '76890': {'nombre': 'Versalles', 'lat': 3.6669, 'lon': -76.4800},
+    '76892': {'nombre': 'Vijes', 'lat': 3.4939, 'lon': -76.5381},
+    '76895': {'nombre': 'Yotoco', 'lat': 4.3019, 'lon': -76.0500},
+    '76863': {'nombre': 'Yumbo', 'lat': 3.5828, 'lon': -76.5139}, # (Nota: Yumbo suele ser 76892 o corregido según el DANE)
+    '76896': {'nombre': 'Zarzal', 'lat': 4.3944, 'lon': -76.0667}
+}
+
+#print(coords_valle)
+# for id_municipio, (latitud, longitud) in coords_valle.items():
+#     print(f"Municipio: {id_municipio} -> Latitud: {latitud}, Longitud: {longitud}")
+
+df_coords = pd.DataFrame.from_dict(
+    coords_valle, 
+    orient='index', 
+    columns=['latitud', 'longitud']
+).reset_index().rename(columns={'index': 'id_municipio'})   
+########## CELL 3 [markdown] ##########
+## Testing de la consulta open mateo
+########## CELL 4 [code] ##########
+import requests
+url = "https://archive-api.open-meteo.com/v1/archive"
+params = {
+    "latitude": 3.4372,
+    "longitude": -76.5225,
+    "start_date": "2020-01-01",
+    "end_date": "2020-01-05",  # Solo 5 días para agilizar la prueba
+    "daily": "temperature_2m_mean",
+    "timezone": "auto"
+}
+
+print("Iniciando prueba de conectividad con timeout de 5s...")
+
+try:
+    # Forzamos un timeout corto para que no se quede congelado
+    response = requests.get(url, params=params, timeout=5)
+    
+    print(f"¡Conexión exitosa! Código HTTP: {response.status_code}")
+    print("Datos recibidos:", response.json().get("daily", "Sin datos"))
+
+except requests.exceptions.Timeout:
+    print("\n[BLOQUEO DETECTADO] La petición expiró (Timeout). El servidor no respondió a tiempo o tu red está bloqueando el tráfico saliente hacia Open-Meteo.")
+except requests.exceptions.ConnectionError as e:
+    print(f"\n[ERROR DE RED] No se pudo establecer la conexión. Puede ser un problema de DNS o restricciones del entorno. Detalle: {e}")
+except Exception as e:
+    print(f"\n[ERROR INESPERADO] {e}")
+>>> OUT: Iniciando prueba de conectividad con timeout de 5s...
+¡Conexión exitosa! Código HTTP: 200
+Datos recibidos: {'time': ['2020-01-01', '2020-01-02', '2020-01-03', '2020-01-04', '2020-01-05'], 'temperature_2m_mean': [22.0, 21.7, 21.9, 22.4, 21.5]}
+
+########## CELL 5 [code] ##########
+import os
+import time
+import requests
+import pandas as pd
+import numpy as np
+
+# =========================================================================
+# 1. FUNCIÓN DE EXTRACCIÓN CLIMÁTICA SEMESTRAL CON REINTENTOS INTELIGENTES
+# =========================================================================
+def obtener_clima_historico_semestral(session, lat, lon, anio, semestre):
+    if semestre == 1:
+        start_date = f"{anio}-01-01"
+        end_date = f"{anio}-06-30"
+    else:
+        start_date = f"{anio}-07-01"
+        end_date = f"{anio}-12-31"
+
+    url = "https://archive-api.open-meteo.com/v1/archive"
+    params = {
+        "latitude": lat,
+        "longitude": lon,
+        "start_date": start_date,
+        "end_date": end_date,
+        "daily": "temperature_2m_mean,precipitation_sum",
+        "timezone": "auto"
+    }
+    
+    intentos = 5
+    for intento in range(intentos):
+        try:
+            response = session.get(url, params=params, timeout=30)
+            
+            if response.status_code == 200:
+                data = response.json()
+                daily = data.get("daily", {})
+                temps = daily.get("temperature_2m_mean", [])
+                precips = daily.get("precipitation_sum", [])
+                
+                temp_prom = np.nanmean(temps) if temps else np.nan
+                precip_total = np.nansum(precips) if precips else np.nan
+                return temp_prom, precip_total
+                
+            elif response.status_code == 429:
+                print("[AVISO] Límite de peticiones (HTTP 429) alcanzado. Pausa de 20s...")
+                time.sleep(20)
+            else:
+                print(f"[WARN] HTTP {response.status_code} para {anio}-S{semestre}. Esperando 4s...")
+                time.sleep(4)
+                
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            tiempo_espera = (intento + 1) * 4
+            print(f"[REINTENTO {intento+1}/{intentos}] Corte de red en {anio}-S{semestre}. Reintentando en {tiempo_espera}s...")
+            time.sleep(tiempo_espera)
+        except Exception as e:
+            print(f"[ERROR] Fallo inesperado en {anio}-S{semestre}: {e}")
+            break
+            
+    return np.nan, np.nan
+
+# =========================================================================
+# 2. EJECUCIÓN MASIVA CON GUARDADO INCREMENTAL Y PAUSA SEGURA
+# =========================================================================
+anios = range(2016, 2023)
+semestres = [1, 2]
+archivo_avance = "avance_clima_temp.csv"
+archivo_final = "clima_historico_valle_2016_2022.csv"
+
+# Retomar progreso previo si existe
+resultados_clima = []
+procesados = set()
+
+if os.path.exists(archivo_avance):
+    df_prev = pd.read_csv(archivo_avance)
+    df_prev['id_municipio'] = df_prev['id_municipio'].astype(str).str.zfill(5)
+    resultados_clima = df_prev.to_dict('records')
+    procesados = set(zip(df_prev['id_municipio'], df_prev['anio'], df_prev['semestre']))
+    print(f"Retomando progreso previo: {len(procesados)} de {len(coords_valle) * len(anios) * len(semestres)} registros ya descargados.")
+
+print("Iniciando extracción climática semestral con pausa de seguridad (2.5s)...")
+
+with requests.Session() as session:
+    for id_municipio, (lat, lon) in coords_valle.items():
+        id_mun_str = str(id_municipio).zfill(5)
+        
+        for anio in anios:
+            for sem in semestres:
+                if (id_mun_str, anio, sem) in procesados:
+                    continue
+                    
+                temp, precip = obtener_clima_historico_semestral(session, lat, lon, anio, sem)
+                
+                resultados_clima.append({
+                    "id_municipio": id_mun_str,
+                    "anio": anio,
+                    "semestre": sem,
+                    "temp_promedio": round(float(temp), 2) if not np.isnan(temp) else np.nan,
+                    "precipitacion_total": round(float(precip), 2) if not np.isnan(precip) else np.nan
+                })
+                
+                # Guardado incremental en disco tras cada registro exitoso
+                pd.DataFrame(resultados_clima).to_csv(archivo_avance, index=False)
+                print(f"[OK] Mun {id_mun_str} | {anio}-S{sem} -> Temp: {temp:.1f}°C | Lluvia: {precip:.1f}mm")
+                
+                # Pausa de 2.5s para evitar bloqueo del firewall de Open-Meteo
+                time.sleep(2.5)
+
+# Consolidar dataset final
+df_clima = pd.DataFrame(resultados_clima)
+df_clima.to_csv(archivo_final, index=False)
+
+print(f"\n¡Extracción finalizada! Archivo guardado en: {archivo_final}")
+print(f"Total registros: {len(df_clima)} | Registros con nulos: {df_clima['temp_promedio'].isna().sum()}")
+display(df_clima.head(10))
+>>> OUT: Iniciando extracción climática semestral con pausa de seguridad (2.5s)...
+[OK] Mun 76001 | 2016-S1 -> Temp: 21.9°C | Lluvia: 1571.3mm
+[OK] Mun 76001 | 2016-S2 -> Temp: 21.0°C | Lluvia: 1702.2mm
+[OK] Mun 76001 | 2017-S1 -> Temp: 21.5°C | Lluvia: 1618.8mm
+[OK] Mun 76001 | 2017-S2 -> Temp: 21.5°C | Lluvia: 1494.0mm
+[OK] Mun 76001 | 2018-S1 -> Temp: 21.2°C | Lluvia: 1551.8mm
+[OK] Mun 76001 | 2018-S2 -> Temp: 21.5°C | Lluvia: 1791.2mm
+[OK] Mun 76001 | 2019-S1 -> Temp: 21.8°C | Lluvia: 1637.3mm
+[OK] Mun 76001 | 2019-S2 -> Temp: 21.9°C | Lluvia: 1761.6mm
+[OK] Mun 76001 | 2020-S1 -> Temp: 22.0°C | Lluvia: 1207.3mm
+[OK] Mun 76001 | 2020-S2 -> Temp: 21.3°C | Lluvia: 1860.6mm
+[OK] Mun 76001 | 2021-S1 -> Temp: 21.2°C | Lluvia: 1728.5mm
+[OK] Mun 76001 | 2021-S2 -> Temp: 21.1°C | Lluvia: 1964.0mm
+[OK] Mun 76001 | 2022-S1 -> Temp: 20.7°C | Lluvia: 1911.3mm
+[OK] Mun 76001 | 2022-S2 -> Temp: 20.8°C | Lluvia: 1537.6mm
+[OK] Mun 76036 | 2016-S1 -> Temp: 21.9°C | Lluvia: 2727.1mm
+[OK] Mun 76036 | 2016-S2 -> Temp: 21.0°C | Lluvia: 3190.2mm
+[OK] Mun 76036 | 2017-S1 -> Temp: 21.9°C | Lluvia: 1004.1mm
+[OK] Mun 76036 | 2017-S2 -> Temp: 22.0°C | Lluvia: 1124.4mm
+[OK] Mun 76036 | 2018-S1 -> Temp: 21.7°C | Lluvia: 1120.0mm
+[OK] Mun 76036 | 2018-S2 -> Temp: 21.9°C | Lluvia: 1108.6mm
+[OK] Mun 76036 | 2019-S1 -> Temp: 22.3°C | Lluvia: 1076.8mm
+[OK] Mun 76036 | 2019-S2 -> Temp: 22.7°C | Lluvia: 903.1mm
+[OK] Mun 76036 | 2020-S1 -> Temp: 23.1°C | Lluvia: 1108.5mm
+[OK] Mun 76036 | 2020-S2 -> Temp: 22.0°C | Lluv
+>>> OUT:   id_municipio  anio  semestre  temp_promedio  precipitacion_total
+0        76001  2016         1          21.90               1571.3
+1        76001  2016         2          21.03               1702.2
+2        76001  2017         1          21.46               1618.8
+3        76001  2017         2          21.54               1494.0
+4        76001  2018         1          21.23               1551.8
+5        76001  2018         2          21.49               1791.2
+6        76001  2019         1          21.77               1637.3
+7        76001  2019         2          21.86               1761.6
+8        76001  2020         1          21.96               1207.3
+9        76001  2020         2          21.32               1860.6
+########## CELL 6 [markdown] ##########
+### `Script automatizado en Python para extracción por lotes (Batch)`
+#### Script de referencia que automatiza este proceso por lotes barriendo tu catálogo de municipios (coordenadas de latitud y longitud) mediante peticiones a una API geoespacial (como la Process API de Sentinel Hub) y organizando los resultados para que puedan ser consumidos directamente por una Red Neuronal Convolucional en PyTorch.
+########## CELL 7 [markdown] ##########
+⚠️ Una advertencia técnica muy importante para tu Tesis:
+Como tu dataset agrícola de datos.gov.co abarca desde el año 2000 hasta el 2022, debes tener en cuenta una restricción de los satélites:
+
+Sentinel-2 (el que usa el script anterior) comenzó a operar comercialmente a partir de mediados de 2015.
+
+Por lo tanto, si intentas pedir imágenes de Sentinel-2 para los años 2000 a 2014, la API te devolverá un error o un archivo vacío porque esos datos visuales simplemente no existen en esa constelación.
+
+¿Cómo resolver esto en tu proyecto multimodal?
+
+Opción Landsat: Si requieres imágenes satelitales para los años anteriores a 2015, tendrías que cambiar la colección en el payload de Sentinel Hub a Landsat 5/7/8, cuyas misiones sí cubren desde el año 2000 (con menor resolución espacial).
+
+Alineación temporal diferenciada (Ablación): Dado que la guía de la Fase 2 permite justificar las limitaciones metodológicas de la alineación, muchos investigadores optan por usar la rama visual únicamente para el subconjunto de años recientes (2015–2022) donde hay disponibilidad satelital de alta resolución, o bien apoyarse fuertemente en Open-Meteo (que sí tiene archivos climáticos completos desde el año 2000 en adelante) para toda la serie temporal, justificando en el informe técnico el tratamiento que le diste a la escasez de imágenes históricas tempranas.   
+21_Modulo_2_Actividad_Fase2_Centinela.html
+########## CELL 8 [code] ##########
+import os
+import numpy as np
+import pandas as pd
+import pystac_client
+import planetary_computer
+import rasterio
+from rasterio.windows import from_bounds
+from rasterio.warp import transform_bounds
+from PIL import Image
+
+# =========================================================================
+# 1. CONEXIÓN AL CATÁLOGO STAC DE MICROSOFT PLANETARY COMPUTER (SIN TOKEN)
+# =========================================================================
+catalog = pystac_client.Client.open(
+    "https://planetarycomputer.microsoft.com/api/stac/v1",
+    modifier=planetary_computer.sign_inplace,
+)
+
+# =========================================================================
+# 2. FUNCIÓN DE EXTRACCIÓN DE RECORTE RGB (224x224) POR COORDENADAS Y PERIODO
+# =========================================================================
+def descargar_parche_sentinel2(lat, lon, id_mun, anio, semestre, output_dir="dataset_imagenes_sentinel2"):
+    """
+    Busca la escena Sentinel-2 L2A con menor nubosidad para un municipio, año y semestre,
+    lee únicamente la ventana espacial (bbox) en la nube y guarda un PNG de 224x224.
+    """
+    delta = 0.045  # ~5 km alrededor de la coordenada municipal
+    bbox_wgs84 = [lon - delta, lat - delta, lon + delta, lat + delta]
+    
+    # Definir ventana temporal semestral alineada con ciclos agrícolas
+    if semestre == 1:
+        rango_fecha = f"{anio}-01-01/{anio}-06-30"
+    else:
+        rango_fecha = f"{anio}-07-01/{anio}-12-31"
+
+    try:
+        # Buscar escenas en la colección sentinel-2-l2a
+        search = catalog.search(
+            collections=["sentinel-2-l2a"],
+            bbox=bbox_wgs84,
+            datetime=rango_fecha,
+            query={"eo:cloud_cover": {"lt": 35}},
+        )
+        items = list(search.items())
+        
+        if not items:
+            print(f"[SIN DATOS] Mun {id_mun} | {anio}-S{semestre}: sin escenas con <35% nubes.")
+            return False
+
+        # Elegir la escena más despejada (menor porcentaje de nubes)
+        mejor_item = min(items, key=lambda x: x.properties.get("eo:cloud_cover", 100))
+        
+        # Usar el asset 'visual' (TCI: True Color Image RGB pre-renderizado a 10m de resolución)
+        href_visual = mejor_item.assets["visual"].href
+
+        with rasterio.open(href_visual) as src:
+            # Reproyectar el bbox de WGS84 (EPSG:4326) al CRS nativo del mosaico Sentinel (UTM)
+            bbox_utm = transform_bounds("EPSG:4326", src.crs, *bbox_wgs84)
+            window = from_bounds(*bbox_utm, transform=src.transform)
+            
+            # Leer solo el recorte (evita descargar la escena completa de ~800 MB)
+            # out_shape redimensiona directamente al tamaño estándar de ResNet/EfficientNet (224x224)
+            rgb_data = src.read(
+                indexes=[1, 2, 3],
+                window=window,
+                out_shape=(3, 224, 224),
+                resampling=rasterio.enums.Resampling.bilinear
+            )
+
+        # Validar que el recorte no esté vacío o completamente negro (fuera de borde de órbita)
+        if np.mean(rgb_data) < 5:
+            print(f"[DESCARTADA] Mun {id_mun} | {anio}-S{semestre}: recorte en borde de escena.")
+            return False
+
+        # Reordenar ejes de (C, H, W) a (H, W, C) y guardar como PNG
+        img_array = np.transpose(rgb_data, (1, 2, 0)).astype(np.uint8)
+        os.makedirs(output_dir, exist_ok=True)
+        ruta_salida = os.path.join(output_dir, f"mun_{id_mun}_{anio}_S{semestre}.png")
+        Image.fromarray(img_array).save(ruta_salida)
+        
+        nubes = mejor_item.properties.get("eo:cloud_cover", -1)
+        print(f"[OK] Mun {id_mun} | {anio}-S{semestre} (Nubes: {nubes:.1f}%) -> {ruta_salida}")
+        return True
+
+    except Exception as e:
+        print(f"[ERROR] Mun {id_mun} | {anio}-S{semestre}: {e}")
+        return False
+
+# =========================================================================
+# 3. EJECUCIÓN POR LOTES SOBRE TU DICCIONARIO DE COORDENADAS DEL VALLE
+# =========================================================================
+# Usamos tu diccionario 'coords_valle' ya definido en celdas anteriores
+anios_sentinel = range(2016, 2023)  # Cobertura completa de Sentinel-2 hasta 2022
+semestres = [1, 2]
+
+total_descargadas = 0
+for id_municipio, (lat, lon) in coords_valle.items():
+    for anio in anios_sentinel:
+        for sem in semestres:
+            # Evitar re-descargar si interrumpes y reanudas el script
+            archivo_esperado = os.path.join("dataset_imagenes_sentinel2", f"mun_{id_municipio}_{anio}_S{sem}.png")
+            if os.path.exists(archivo_esperado):
+                total_descargadas += 1
+                continue
+                
+            if descargar_parche_sentinel2(lat, lon, id_municipio, anio, sem):
+                total_descargadas += 1
+
+print
+>>> OUT: [SIN DATOS] Mun 76001 | 2016-S1: sin escenas con <35% nubes.
+[DESCARTADA] Mun 76100 | 2016-S1: recorte en borde de escena.
+[DESCARTADA] Mun 76100 | 2016-S2: recorte en borde de escena.
+[SIN DATOS] Mun 76100 | 2017-S1: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76100 | 2017-S2: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76100 | 2020-S2: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76100 | 2021-S1: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76100 | 2022-S1: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76111 | 2016-S1: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76111 | 2016-S2: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76111 | 2017-S2: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76111 | 2020-S2: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76111 | 2021-S1: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76111 | 2021-S2: sin escenas con <35% nubes.
+[DESCARTADA] Mun 76113 | 2016-S1: recorte en borde de escena.
+[SIN DATOS] Mun 76113 | 2016-S2: sin escenas con <35% nubes.
+[DESCARTADA] Mun 76113 | 2017-S1: recorte en borde de escena.
+[DESCARTADA] Mun 76113 | 2017-S2: recorte en borde de escena.
+[DESCARTADA] Mun 76113 | 2018-S1: recorte en borde de escena.
+[DESCARTADA] Mun 76113 | 2019-S1: recorte en borde de escena.
+[DESCARTADA] Mun 76113 | 2019-S2: recorte en borde de escena.
+[DESCARTADA] Mun 76113 | 2022-S1: recorte en borde de escena.
+[DESCARTADA] Mun 76122 | 2016-S1: recorte en borde de escena.
+[SIN DATOS] Mun 76122 | 2016-S2: sin escenas con <35% nubes.
+[SIN DATOS] Mun 76122 | 20
+>>> OUT: <function print(*args, sep=' ', end='\n', file=None, flush=False)>

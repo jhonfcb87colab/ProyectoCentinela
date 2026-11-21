@@ -1,0 +1,728 @@
+##### CELL 0 [markdown] #####
+# Proyecto Centinela · Fase 1 (Módulo 1) — v2
+## Línea base con Perceptrón Multicapa (MLP) para la **alerta temprana de caída de producción frutícola** en el Valle del Cauca
+
+| Campo | Valor |
+| :--- | :--- |
+| **Fecha** | 2026-11-04 |
+| **Versión** | v2 (reescritura metodológica tras la retroalimentación del docente) |
+| **Autor** | John Fernando Cruz Becerra |
+| **Asignatura** | Profundización I: Redes Neuronales — Deep Learning (EA-N-F-004) · Maestría en Ciencia de Datos (USTA) |
+| **Docente** | Javier Mauricio Sierra |
+| **Cliente** | Secretaría de Agricultura y Desarrollo Rural del Valle del Cauca |
+| **Firma** | John Fernando Cruz Becerra |
+
+> **Qué cambió frente a la v1.** La v1 entrenaba una *regresión continua de toneladas* con partición *aleatoria* y sin línea base. La v2 convierte el problema en una **clasificación binaria** de «caída de producción», usa una **partición cronológica estricta**, construye la etiqueta con la **mediana de los 5 años anteriores** (sin filtración del año a predecir) y compara el MLP contra una **línea base de persistencia** con Accuracy y Recall de la clase «caída».
+##### CELL 1 [markdown] #####
+## 0. Propuesta de datos (resumen) y definición del problema
+
+* **Evento de riesgo (variable objetivo $Y$):** se declara **caída** ($Y = 1$) cuando la producción en toneladas del año $t$ es **menor al 80 % de la mediana histórica de los 5 años anteriores** de la misma serie `(id_municipio, cultivo, ciclo)`. En caso contrario, $Y = 0$.
+* **Justificación del umbral (costo para la Secretaría):** una caída del 20 % o más respecto del nivel habitual de la serie compromete el abastecimiento regional, el cupo de transporte refrigerado y los programas de apoyo. Alertar con anticipación permite movilizar asistencia técnica, seguros y logística; el umbral del 80 % es el punto en que la caída deja de ser variabilidad normal y pasa a ser un evento que exige decisión pública.
+* **Restricción de filtración:** la mediana se calcula **únicamente con años anteriores** (`shift(1)` antes de la ventana móvil). La producción del año a predecir **nunca** entra en sus propios predictores.
+* **Unidad de análisis:** registro anual por `(id_municipio, cultivo, ciclo)`.
+* **Modalidades del sistema completo (Fase 1 → Fase 2):**
+  * *Modalidad 1 — Tabular (la que se aplana en esta fase):* producción histórica de frutales, portal `datos.gov.co` (API Socrata, dataset `8xap-gecf`).
+  * *Modalidad 2 — Serie temporal / imagen (Fase 2):* Sentinel-2 (NDVI) y ERA5-Land (clima), agregadas por la clave `(id_municipio, anio)`.
+* **Fuente oficial:** *Producción de frutales en el Valle del Cauca* (no «frutas y verduras»), Gobernación del Valle del Cauca, licencia **CC BY-SA 4.0**.
+##### CELL 2 [markdown] #####
+## 1. Configuración del entorno, semillas y paleta corporativa
+
+Se fija `SEED = 42` para Python, NumPy y PyTorch (reproducibilidad exigida). El código usa GPU si está disponible y CPU en caso contrario.
+##### CELL 3 [code] #####
+import random, hashlib, json, platform, datetime, io
+import numpy as np
+import pandas as pd
+import requests
+import matplotlib
+import matplotlib.pyplot as plt
+
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import TensorDataset, DataLoader
+
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.compose import ColumnTransformer
+from sklearn.metrics import (accuracy_score, recall_score, precision_score, f1_score,
+                             confusion_matrix, roc_auc_score)
+
+# ---- Reproducibilidad ----
+SEED = 42
+random.seed(SEED)
+np.random.seed(SEED)
+torch.manual_seed(SEED)
+if torch.cuda.is_available():
+    torch.cuda.manual_seed_all(SEED)
+torch.use_deterministic_algorithms(False)
+
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+print(f'Dispositivo de cómputo: {device}')
+print(f'PyTorch {torch.__version__} | pandas {pd.__version__} | numpy {np.__version__}')
+
+# ---- Paleta corporativa (Pantone) ----
+PANTONE = {
+    'fondo':      '#F4F3EE',  # 11-0701 Whisper White
+    'superficie': '#FAF9F6',  # 12-0804 Cloud Dancer
+    'primario':   '#1F2421',  # 19-3906 Dark Shadow
+    'borde':      '#E1E1DC',  # 13-4103 Vaporous Gray
+    'enfasis':    '#8E8279',  # 16-1412 Taupe Gray
+}
+plt.rcParams.update({
+    'figure.facecolor': PANTONE['superficie'],
+    'axes.facecolor':   PANTONE['superficie'],
+    'savefig.facecolor': PANTONE['superficie'],
+    'axes.edgecolor':   PANTONE['borde'],
+    'axes.labelcolor':  PANTONE['primario'],
+    'text.color':       PANTONE['primario'],
+    'xtick.color':      PANTONE['enfasis'],
+    'ytick.color':      PANTONE['enfasis'],
+    'axes.grid': True,
+    'grid.color':       PANTONE['borde'],
+    'grid.linestyle':   '--',
+    'font.size': 10,
+})
+##### CELL 4 [markdown] #####
+## 2. Ingesta desde la API oficial y registro de procedencia
+
+Se descarga el dataset **crudo** desde la API de `datos.gov.co` y se registra su huella **SHA-256** antes de cualquier transformación. También se consulta el catálogo del portal para dejar constancia de la **licencia** y de la fecha de última actualización de la fuente.
+##### CELL 5 [code] #####
+ENDPOINT = 'https://www.datos.gov.co/api/v3/views/8xap-gecf/query.json'
+META_URL = 'https://www.datos.gov.co/api/views/8xap-gecf.json'
+
+fecha_descarga = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+resp = requests.get(ENDPOINT, timeout=120)
+resp.raise_for_status()
+raw_bytes = resp.content
+sha256_crudo = hashlib.sha256(raw_bytes).hexdigest()
+
+meta = requests.get(META_URL, timeout=60).json()
+licencia = meta['license']['name']
+licencia_id = meta['licenseId']
+actualizado = datetime.datetime.fromtimestamp(meta['rowsUpdatedAt'], datetime.timezone.utc).strftime('%Y-%m-%d')
+atribucion = meta.get('attribution', 'Gobernación del Valle del Cauca')
+
+print('=== REGISTRO DE PROCEDENCIA ===')
+print(f'Fuente            : datos.gov.co · dataset 8xap-gecf · "{meta["name"]}"')
+print(f'Endpoint          : {ENDPOINT}')
+print(f'Fecha de descarga : {fecha_descarga}')
+print(f'Tamaño crudo      : {len(raw_bytes):,} bytes')
+print(f'SHA-256 (crudo)   : {sha256_crudo}')
+print(f'Licencia          : {licencia} ({licencia_id})')
+print(f'Atribución        : {atribucion}')
+print(f'Última actualización de la fuente: {actualizado}')
+##### CELL 6 [code] #####
+# Búsqueda de espejos / procedencia Kaggle (trazabilidad de la condición "prohibido Kaggle")
+busqueda = {
+    'kaggle_search': 'https://www.kaggle.com/api/v1/datasets/list?search=produccion%20frutales%20valle%20del%20cauca',
+    'origen': 'API oficial del portal datos.gov.co (Socrata), no Kaggle',
+}
+try:
+    rk = requests.get(busqueda['kaggle_search'], timeout=20)
+    busqueda['kaggle_http_status'] = rk.status_code
+    busqueda['kaggle_resultados'] = len(rk.json()) if rk.status_code == 200 else 'n/d'
+except Exception as e:
+    busqueda['kaggle_http_status'] = f'sin respuesta ({type(e).__name__})'
+    busqueda['kaggle_resultados'] = 'n/d'
+print(json.dumps(busqueda, ensure_ascii=False, indent=2))
+print('\nConclusión: la base se obtiene de la API oficial del portal; no se usó Kaggle ni espejos del reto.')
+##### CELL 7 [code] #####
+# Checklist Ley 1581 de 2012 (protección de datos personales)
+checklist_1581 = [
+    ('Datos personales en la base', 'No. Solo registros agregados de producción por municipio, cultivo y ciclo.'),
+    ('Titulares identificables', 'No. No hay nombres, cédulas, predios ni contactos.'),
+    ('Datos sensibles', 'No. No hay datos de salud, origen étnico, orientación sexual ni biométricos.'),
+    ('Base legal de tratamiento', 'Datos públicos y agregados; no requiere autorización de titulares.'),
+    ('Finalidad', 'Alerta temprana de caída de producción para planeación pública (uso estadístico agregado).'),
+    ('Seguridad y acceso', 'Repositorio GitHub con control de acceso; hash SHA-256 para verificar integridad.'),
+    ('Retención', 'Datos históricos públicos; se conservan para reproducibilidad del modelo.'),
+    ('Transferencia a terceros', 'No. No se comparten datos individuales.'),
+]
+for k, v in checklist_1581:
+    print(f'[OK] {k}: {v}')
+##### CELL 8 [markdown] #####
+## 3. Construcción del DataFrame y análisis exploratorio (EDA)
+
+Se eliminan las columnas internas de Socrata (prefijo `:`), se convierten los tipos y se verifica la ausencia de faltantes.
+##### CELL 9 [code] #####
+df = pd.DataFrame(json.loads(raw_bytes))
+df = df.drop(columns=[c for c in df.columns if c.startswith(':')])
+df['produccion_toneladas'] = pd.to_numeric(df['produccion_toneladas'], errors='coerce')
+df['anio'] = pd.to_numeric(df['anio'], errors='coerce')
+df = df.dropna(subset=['produccion_toneladas', 'anio']).reset_index(drop=True)
+
+# Calidad: duplicados de la clave (id_municipio, cultivo, ciclo, anio)
+clave = ['id_municipio', 'cultivo', 'ciclo', 'anio']
+duplicados_exactos = int(df.duplicated().sum())
+duplicados_clave = int(df.duplicated(clave).sum())
+df = df.drop_duplicates().reset_index(drop=True)
+df = df.groupby(clave, as_index=False)['produccion_toneladas'].mean()
+# Recuperar atributos descriptivos de la clave
+atributos = (pd.DataFrame(json.loads(raw_bytes))
+             .drop_duplicates(subset=['id_municipio', 'cultivo', 'ciclo'])[['id_municipio', 'municipio', 'subregion', 'cultivo', 'ciclo']])
+df = df.merge(atributos, on=['id_municipio', 'cultivo', 'ciclo'], how='left')
+print(f'Duplicados exactos eliminados: {duplicados_exactos}')
+print(f'Duplicados de clave (id_municipio, cultivo, ciclo, anio) detectados: {duplicados_clave} (se promedian)')
+print(f'Dimensiones: {df.shape}')
+print(f'Rango de años: {int(df.anio.min())}–{int(df.anio.max())}')
+print(f'Municipios: {df.municipio.nunique()} | Cultivos: {df.cultivo.nunique()} | Ciclos: {sorted(df.ciclo.unique())}')
+print('\nFaltantes por columna:')
+print(df.isna().sum().to_string())
+print('\nEstadísticas de la producción (toneladas):')
+print(df.produccion_toneladas.describe().round(1).to_string())
+df.head()
+##### CELL 10 [code] #####
+# Saltos anómalos: caso plátano en Sevilla (cambios de método de captura)
+sevilla = (df[(df.municipio.str.upper().str.contains('SEVILLA')) &
+              (df.cultivo.str.contains('Plátano', case=False)) &
+              (df.ciclo == 'Anual')]
+           .sort_values('anio')[['anio', 'cultivo', 'ciclo', 'produccion_toneladas']])
+print('Serie plátano · Sevilla · Anual:')
+print(sevilla.to_string(index=False))
+
+# Regla declarada: se marca como atípico el año cuya producción supere 3x la mediana de los 5 años previos.
+s = sevilla.set_index('anio')['produccion_toneladas']
+med_prev = s.shift(1).rolling(5, min_periods=3).median()
+atipico = s > 3 * med_prev
+print('\nAños marcados como atípicos (regla 3x mediana previa):')
+print(pd.DataFrame({'produccion': s, 'mediana_5_prev': med_prev.round(0), 'atipico': atipico}).to_string())
+##### CELL 11 [code] #####
+# Distribución de la producción y registros por año
+fig, ax = plt.subplots(1, 2, figsize=(13, 4.2))
+ax[0].hist(df.produccion_toneladas, bins=60, color=PANTONE['primario'], edgecolor=PANTONE['superficie'])
+ax[0].set_title('Distribución de la producción (toneladas)')
+ax[0].set_xlabel('Toneladas'); ax[0].set_ylabel('Registros')
+ax[0].set_xlim(0, df.produccion_toneladas.quantile(0.99))
+
+conteo = df.groupby('anio').size()
+ax[1].bar(conteo.index, conteo.values, color=PANTONE['enfasis'], edgecolor=PANTONE['superficie'])
+ax[1].set_title('Registros por año'); ax[1].set_xlabel('Año'); ax[1].set_ylabel('Registros')
+for a in (2018.5, 2020.5):
+    ax[1].axvline(a, color=PANTONE['primario'], linestyle=':', linewidth=1.2)
+ax[1].text(2019, conteo.max()*0.92, 'val', ha='center', color=PANTONE['primario'], fontsize=9)
+ax[1].text(2021.5, conteo.max()*0.92, 'test', ha='center', color=PANTONE['primario'], fontsize=9)
+plt.tight_layout(); plt.show()
+##### CELL 12 [markdown] #####
+## 4. Variable objetivo binaria: caída frente a la mediana de los 5 años anteriores
+
+Para cada serie `(id_municipio, cultivo, ciclo)` ordenada por año:
+
+1. `mediana_5_prev` = mediana de los **5 años inmediatamente anteriores** (`shift(1)` + ventana móvil de 5, mínimo 5 observaciones).
+2. `y = 1` si `produccion_toneladas < 0.8 × mediana_5_prev`; `y = 0` en caso contrario.
+3. Las filas sin 5 años previos (años 2000–2004) quedan **sin etiqueta** y se excluyen del modelado.
+
+**Prueba de no filtración:** se verifica que la producción del año $t$ no interviene en `mediana_5_prev` (la mediana de $t$ se calcula solo con $t-1 \ldots t-5$) y que ningún predictor usa la producción de $t$.
+
+**Rezagos sin artefactos:** `lag1`, `lag2`, `lag3` y la regla de persistencia se calculan sobre la serie completa 2000–2022 *antes* de filtrar las filas etiquetables; así, los años 2005–2007 usan la producción real de 2000–2004 y no un `0` artificial.
+##### CELL 13 [code] #####
+UMBRAL = 0.8
+VENTANA = 5
+serie = ['id_municipio', 'cultivo', 'ciclo']
+
+df = df.sort_values(serie + ['anio']).reset_index(drop=True)
+g = df.groupby(serie)['produccion_toneladas']
+
+# Mediana SOLO con años anteriores (shift(1) antes de la ventana móvil)
+df['mediana_5_prev'] = g.transform(lambda s: s.shift(1).rolling(VENTANA, min_periods=VENTANA).median())
+df['n_prev'] = g.transform(lambda s: s.shift(1).rolling(VENTANA, min_periods=VENTANA).count())
+df['ratio_actual'] = df['produccion_toneladas'] / df['mediana_5_prev']
+df['y'] = (df['ratio_actual'] < UMBRAL).astype(float)
+df.loc[df['mediana_5_prev'].isna(), 'y'] = np.nan
+
+# Rezagos y persistencia sobre la serie COMPLETA (2000-2022), ANTES de filtrar las filas etiquetables.
+# Asi lag1/lag2/lag3 de 2005-2007 usan la produccion real de 2000-2004 (no NaN -> 0).
+for k in (1, 2, 3):
+    df[f'lag{k}'] = g.shift(k)
+df['persistencia'] = (df['lag1'] < UMBRAL * df['mediana_5_prev']).astype(float)
+df.loc[df['mediana_5_prev'].isna(), 'persistencia'] = np.nan
+
+# --- Prueba de no filtración ---
+# (a) La mediana de t debe coincidir con la mediana de las 5 producciones anteriores de la serie.
+muestra = df.dropna(subset=['mediana_5_prev']).sample(200, random_state=SEED)
+ok = True
+for _, row in muestra.iterrows():
+    hist = df[(df.id_municipio == row.id_municipio) & (df.cultivo == row.cultivo) &
+              (df.ciclo == row.ciclo) & (df.anio < row.anio)].sort_values('anio').tail(VENTANA)
+    ok &= len(hist) == VENTANA and np.isclose(hist['produccion_toneladas'].median(), row.mediana_5_prev)
+print(f'(a) Mediana calculada solo con los 5 años anteriores en 200 muestras: {"OK" if ok else "FALLA"}')
+
+# (b) La producción del año t no puede ser predictora: se comprueba que no existe columna de producción contemporánea en X.
+features_prohibidas = {'produccion_toneladas', 'ratio_actual', 'mediana_5_prev', 'y'}
+print('(b) Columnas prohibidas como predictor:', features_prohibidas)
+
+df_model = df.dropna(subset=['y']).copy()
+df_model['y'] = df_model['y'].astype(int)
+df_model['persistencia'] = df_model['persistencia'].astype(int)
+# (c) Toda fila etiquetable tiene 5 anos previos, por lo tanto lag1..lag3 nunca son NaN
+assert df_model[['lag1', 'lag2', 'lag3']].notna().all().all()
+print('(c) Rezagos completos en todas las filas etiquetables: OK')
+print(f'\nFilas etiquetables: {len(df_model):,} de {len(df):,} (se excluyen {len(df)-len(df_model):,} sin 5 años previos)')
+print(f'Prevalencia de caída (Y=1): {df_model.y.mean():.3f}')
+##### CELL 14 [code] #####
+# Tasa de caída por año y distribución de clases
+tasa = df_model.groupby('anio')['y'].mean()
+fig, ax = plt.subplots(1, 2, figsize=(13, 4.2))
+ax[0].plot(tasa.index, tasa.values, marker='o', color=PANTONE['primario'], linewidth=2)
+ax[0].set_title('Proporción de caídas (Y = 1) por año')
+ax[0].set_xlabel('Año'); ax[0].set_ylabel('Proporción de caída'); ax[0].set_ylim(0, 0.6)
+ax[0].axhline(df_model.y.mean(), color=PANTONE['enfasis'], linestyle='--', label=f'Promedio {df_model.y.mean():.2f}')
+ax[0].legend(frameon=False)
+
+conteo_clases = df_model.y.value_counts().sort_index()
+ax[1].bar(['Sin caída (0)', 'Caída (1)'], conteo_clases.values, color=[PANTONE['enfasis'], PANTONE['primario']])
+for i, v in enumerate(conteo_clases.values):
+    ax[1].text(i, v, f'{v:,}', ha='center', va='bottom', color=PANTONE['primario'])
+ax[1].set_title('Distribución de clases (total)'); ax[1].set_ylabel('Registros')
+plt.tight_layout(); plt.show()
+##### CELL 15 [markdown] #####
+## 5. Partición cronológica estricta
+
+La partición aleatoria de la v1 dejaba años vecinos de la misma serie a ambos lados (fuga temporal). Se reemplaza por:
+
+| Conjunto | Periodo | Uso |
+| :--- | :--- | :--- |
+| **Entrenamiento** | 2005 – 2018 | Ajuste de pesos y del preprocesador |
+| **Validación** | 2019 – 2020 | Selección de época (early stopping) e hiperparámetros |
+| **Prueba** | 2021 – 2022 | Evaluación final, una sola vez |
+
+El preprocesador (`StandardScaler` + `OneHotEncoder`) se ajusta **solo con entrenamiento**.
+##### CELL 16 [code] #####
+train = df_model[df_model.anio <= 2018].copy()
+val   = df_model[df_model.anio.between(2019, 2020)].copy()
+test  = df_model[df_model.anio >= 2021].copy()
+
+print(f'Train : {len(train):,} filas | años {int(train.anio.min())}–{int(train.anio.max())} | prevalencia {train.y.mean():.3f}')
+print(f'Val   : {len(val):,} filas | años {int(val.anio.min())}–{int(val.anio.max())} | prevalencia {val.y.mean():.3f}')
+print(f'Test  : {len(test):,} filas | años {int(test.anio.min())}–{int(test.anio.max())} | prevalencia {test.y.mean():.3f}')
+
+# Comprobación de que los periodos no se solapan
+assert train.anio.max() < val.anio.min() <= val.anio.max() < test.anio.min()
+print('\nPartición cronológica verificada: no hay solapamiento de años entre conjuntos.')
+##### CELL 17 [markdown] #####
+## 6. Líneas base obligatorias
+
+1. **Clase mayoritaria:** alertar siempre «sin caída» (referencia de Accuracy trivial).
+2. **Persistencia:** alertar caída en el año $t$ si el año $t-1$ ya fue caída (`lag1 < 0.8 × mediana_5_prev`). Es la regla que la Secretaría podría aplicar sin modelo.
+
+Ambas se evalúan con la misma partición y la misma semilla que el MLP.
+##### CELL 18 [code] #####
+def metricas(y_true, y_pred, nombre):
+    cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
+    tn, fp, fn, tp = cm.ravel()
+    return {
+        'modelo': nombre,
+        'n': int(len(y_true)),
+        'accuracy': accuracy_score(y_true, y_pred),
+        'recall_caida': recall_score(y_true, y_pred, zero_division=0),
+        'precision_caida': precision_score(y_true, y_pred, zero_division=0),
+        'f1_caida': f1_score(y_true, y_pred, zero_division=0),
+        'TN': int(tn), 'FP': int(fp), 'FN': int(fn), 'TP': int(tp),
+    }
+
+# Persistencia: ya calculada sobre la serie completa (seccion 4); aqui solo se reparte por conjunto.
+for nombre, parte in [('train', train), ('val', val), ('test', test)]:
+    parte['persistencia'] = df_model.loc[parte.index, 'persistencia'].astype(int)
+
+filas = []
+for nombre, parte in [('train', train), ('val', val), ('test', test)]:
+    filas.append({'conjunto': nombre, **metricas(parte.y, np.zeros(len(parte), dtype=int), 'Clase mayoritaria')})
+    filas.append({'conjunto': nombre, **metricas(parte.y, parte.persistencia.values, 'Persistencia')})
+
+baseline = pd.DataFrame(filas)
+print(baseline.round(3).to_string(index=False))
+##### CELL 19 [markdown] #####
+## 7. Preprocesamiento y tensores
+
+**Predictores (solo información disponible antes del año $t$):**
+
+* Categóricos: `municipio`, `subregion`, `cultivo`, `ciclo`.
+* Numéricos: `anio` (escalado), `lag1`, `lag2`, `lag3` (producción de los 3 años anteriores), `mediana_5_prev`, `ratio_lag1` = `lag1 / mediana_5_prev` y `tendencia_3` = pendiente de los 3 últimos años normalizada por la mediana.
+
+Ninguna de estas variables contiene la producción del año a predecir.
+##### CELL 20 [code] #####
+# lag1, lag2, lag3, mediana_5_prev y persistencia ya vienen de la serie completa (seccion 4).
+df_model['ratio_lag1'] = df_model['lag1'] / df_model['mediana_5_prev']
+df_model['tendencia_3'] = (df_model['lag1'] - df_model['lag3']) / (2 * df_model['mediana_5_prev'])
+
+num_cols = ['anio', 'lag1', 'lag2', 'lag3', 'mediana_5_prev', 'ratio_lag1', 'tendencia_3']
+cat_cols = ['subregion', 'municipio', 'cultivo', 'ciclo']
+
+# Solo ratio_lag1 y tendencia_3 pueden ser inf/NaN (mediana previa = 0); se imputan con 0 (sin cambio relativo).
+# Los rezagos NO se imputan: se verifica que no falte ninguno.
+df_model[['ratio_lag1', 'tendencia_3']] = (df_model[['ratio_lag1', 'tendencia_3']]
+                                           .replace([np.inf, -np.inf], np.nan).fillna(0.0))
+assert df_model[['anio', 'lag1', 'lag2', 'lag3', 'mediana_5_prev']].notna().all().all()
+
+for nombre, parte in [('train', train), ('val', val), ('test', test)]:
+    parte[num_cols] = df_model.loc[parte.index, num_cols]
+    parte[cat_cols] = df_model.loc[parte.index, cat_cols]
+
+preprocessor = ColumnTransformer([
+    ('num', StandardScaler(), num_cols),
+    ('cat', OneHotEncoder(handle_unknown='ignore', sparse_output=False), cat_cols),
+])
+X_train = preprocessor.fit_transform(train[num_cols + cat_cols]).astype(np.float32)
+X_val   = preprocessor.transform(val[num_cols + cat_cols]).astype(np.float32)
+X_test  = preprocessor.transform(test[num_cols + cat_cols]).astype(np.float32)
+y_train = train.y.values.astype(np.float32).reshape(-1, 1)
+y_val   = val.y.values.astype(np.float32).reshape(-1, 1)
+y_test  = test.y.values.astype(np.float32).reshape(-1, 1)
+
+print(f'X_train {X_train.shape} | X_val {X_val.shape} | X_test {X_test.shape}')
+print(f'y_train {y_train.shape} | y_val {y_val.shape} | y_test {y_test.shape}')
+##### CELL 21 [markdown] #####
+## 8. Arquitectura del MLP (clasificación binaria)
+
+* **3 capas ocultas** (128 → 64 → 32) con activación **ReLU**: introducen la no linealidad necesaria para combinar municipio, cultivo, ciclo e historia de producción.
+* **Salida `nn.Linear(32, 1)` sin activación**: devuelve un **logit**. La sigmoide vive dentro de `BCEWithLogitsLoss` (numéricamente estable) y se aplica con `torch.sigmoid` solo en la evaluación. Se evita así el antipatrón de la doble sigmoide.
+* **Dropout** opcional como regularización.
+##### CELL 22 [code] #####
+class MLPCentinela(nn.Module):
+    def __init__(self, input_dim, dropout_rate=0.0, hidden=(128, 64, 32)):
+        super().__init__()
+        capas, entrada = [], input_dim
+        for h in hidden:                                   # capas ocultas: Linear -> ReLU -> Dropout
+            capas += [nn.Linear(entrada, h), nn.ReLU(), nn.Dropout(dropout_rate)]
+            entrada = h
+        capas.append(nn.Linear(entrada, 1))                # salida: logit (sin activacion)
+        self.red = nn.Sequential(*capas)
+
+    def forward(self, x):
+        return self.red(x)
+
+input_dim = X_train.shape[1]
+print(MLPCentinela(input_dim, dropout_rate=0.2))
+print(f'\nParámetros entrenables (128-64-32): {sum(p.numel() for p in MLPCentinela(input_dim).parameters()):,}')
+##### CELL 23 [markdown] #####
+## 9. Bucle de entrenamiento explícito
+
+`BCEWithLogitsLoss` con `pos_weight` para compensar el desbalance (≈ 71 % sin caída / 29 % caída). Ciclo por lote: **0 · zero_grad → 1 · forward → 2 · pérdida → 3 · backward → 4 · actualización**. Se guarda el modelo de la época con menor pérdida de validación (**early stopping** como criterio de selección).
+##### CELL 24 [code] #####
+def crear_loaders(X_tr, y_tr, X_va, y_va, batch_size=64):
+    tr = TensorDataset(torch.tensor(X_tr), torch.tensor(y_tr))
+    va = TensorDataset(torch.tensor(X_va), torch.tensor(y_va))
+    return (DataLoader(tr, batch_size=batch_size, shuffle=True),
+            DataLoader(va, batch_size=batch_size, shuffle=False))
+
+train_loader, val_loader = crear_loaders(X_train, y_train, X_val, y_val)
+
+def entrenar_modelo(model, train_loader, val_loader, epochs=60, lr=0.001, weight_decay=0.0, verbose=True):
+    pos_weight = torch.tensor([(y_train == 0).sum() / (y_train == 1).sum()], dtype=torch.float32).to(device)
+    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+
+    train_losses, val_losses = [], []
+    mejor_val, mejor_estado, mejor_epoca = np.inf, None, 0
+
+    for epoch in range(1, epochs + 1):
+        model.train()
+        acum = 0.0
+        for X_batch, y_batch in train_loader:
+            X_batch, y_batch = X_batch.to(device), y_batch.to(device)
+            optimizer.zero_grad()                    # 0. limpiar gradientes
+            logits = model(X_batch)                  # 1. forward (logit)
+            loss = criterion(logits, y_batch)        # 2. pérdida BCE con logits
+            loss.backward()                          # 3. retropropagación
+            optimizer.step()                         # 4. actualizar pesos
+            acum += loss.item() * X_batch.size(0)
+        train_losses.append(acum / len(train_loader.dataset))
+
+        model.eval()
+        acum_val = 0.0
+        with torch.no_grad():
+            for X_batch, y_batch in val_loader:
+                X_batch, y_batch = X_batch.to(device), y_batch.to(device)
+                acum_val += criterion(model(X_batch), y_batch).item() * X_batch.size(0)
+        val_losses.append(acum_val / len(val_loader.dataset))
+
+        if val_losses[-1] < mejor_val:
+            mejor_val, mejor_epoca = val_losses[-1], epoch
+            mejor_estado = {k: v.detach().clone() for k, v in model.state_dict().items()}
+
+        if verbose and (epoch == 1 or epoch % 10 == 0):
+            print(f'Época {epoch:02d}/{epochs} | Pérdida train {train_losses[-1]:.4f} | Pérdida val {val_losses[-1]:.4f}')
+
+    model.load_state_dict(mejor_estado)   # early stopping: se conserva la mejor época
+    return train_losses, val_losses, mejor_epoca, mejor_val
+
+def predecir(model, X):
+    model.eval()
+    with torch.no_grad():
+        logits = model(torch.tensor(X).to(device))
+        proba = torch.sigmoid(logits).cpu().numpy().ravel()   # sigmoide SOLO en evaluación
+    return proba
+##### CELL 25 [markdown] #####
+## 10. Experimentación: sobreajuste y regularización
+
+Se entrenan con la misma partición y semilla:
+
+1. **Base:** 128-64-32 sin Dropout (propensa a memorizar las series de entrenamiento).
+2. **Candidatas regularizadas:** redes más pequeñas con **Dropout 0,4–0,5** y **`weight_decay` 1e-3 / 1e-2**.
+
+La candidata regularizada se **elige con la validación** (menor pérdida media de validación en las últimas 10 épocas, es decir, la que **se estabiliza y no vuelve a subir**); el conjunto de prueba no interviene en esta decisión. Se grafican las curvas entrenamiento vs. validación, se señala la **época del punto óptimo** y se interpreta el resultado en la celda siguiente.
+##### CELL 26 [code] #####
+print('--- Modelo base (sin regularización, 128-64-32) ---')
+torch.manual_seed(SEED)
+modelo_base = MLPCentinela(input_dim, dropout_rate=0.0).to(device)
+tr_base, va_base, ep_base, best_base = entrenar_modelo(modelo_base, train_loader, val_loader,
+                                                       epochs=40, lr=0.0005, verbose=False)
+print(f'Base: época óptima {ep_base} | val mín {best_base:.4f} | val final {va_base[-1]:.4f}')
+
+print('\n--- Candidatas regularizadas (selección SOLO con validación) ---')
+GRID = [dict(hidden=(64, 32), dropout=0.4, wd=1e-3),
+        dict(hidden=(32, 16), dropout=0.5, wd=1e-3),
+        dict(hidden=(32, 16), dropout=0.5, wd=1e-2),
+        dict(hidden=(16, 8),  dropout=0.5, wd=1e-2)]
+candidatas = []
+for cfg in GRID:
+    torch.manual_seed(SEED)
+    m = MLPCentinela(input_dim, cfg['dropout'], cfg['hidden']).to(device)
+    tr, va, ep, best = entrenar_modelo(m, train_loader, val_loader, epochs=40, lr=0.0005,
+                                       weight_decay=cfg['wd'], verbose=False)
+    estable = float(np.mean(va[-10:]))        # nivel medio de validación al final: bajo = estable y sin rebote
+    candidatas.append(dict(cfg=cfg, modelo=m, tr=tr, va=va, ep=ep, best=best, estable=estable))
+    print(f"hidden={cfg['hidden']} dropout={cfg['dropout']} wd={cfg['wd']:.0e} | "
+          f"época óptima {ep:02d} | val mín {best:.4f} | val media últimas 10 épocas {estable:.4f} | val final {va[-1]:.4f}")
+
+elegida = min(candidatas, key=lambda c: c['estable'])
+CFG_REG = elegida['cfg']
+modelo_reg, tr_reg, va_reg, ep_reg, best_reg = elegida['modelo'], elegida['tr'], elegida['va'], elegida['ep'], elegida['best']
+print(f"\nElegida por validación: hidden={CFG_REG['hidden']} dropout={CFG_REG['dropout']} wd={CFG_REG['wd']:.0e}")
+print(f'Punto óptimo (menor pérdida de validación): base = época {ep_base} ({best_base:.4f}) | regularizado = época {ep_reg} ({best_reg:.4f})')
+##### CELL 27 [code] #####
+tit_reg = f"Regularizado (Dropout {CFG_REG['dropout']}, wd {CFG_REG['wd']:.0e}, {'-'.join(map(str, CFG_REG['hidden']))})"
+fig, ax = plt.subplots(1, 2, figsize=(13, 4.4), sharey=True)
+for a, (tr, va, ep, titulo) in zip(ax, [(tr_base, va_base, ep_base, 'Modelo base (sin Dropout, 128-64-32)'),
+                                        (tr_reg, va_reg, ep_reg, tit_reg)]):
+    a.plot(range(1, len(tr)+1), tr, color=PANTONE['primario'], linewidth=2, label='Entrenamiento')
+    a.plot(range(1, len(va)+1), va, color=PANTONE['enfasis'], linewidth=2, linestyle='--', label='Validación')
+    a.axvline(ep, color=PANTONE['primario'], linestyle=':', linewidth=1.2)
+    a.annotate(f'óptimo val\népoca {ep}', xy=(ep, va[ep-1]), xytext=(ep+3, max(max(va), max(tr))*0.9),
+               fontsize=9, color=PANTONE['primario'],
+               arrowprops=dict(arrowstyle='->', color=PANTONE['primario']))
+    a.set_title(titulo, fontsize=10); a.set_xlabel('Época'); a.set_ylabel('Pérdida (BCE con logits)')
+    a.legend(frameon=False)
+plt.tight_layout(); plt.show()
+
+brecha_base = va_base[-1] - tr_base[-1]
+brecha_reg = va_reg[-1] - tr_reg[-1]
+print(f'Brecha final val − train: base {brecha_base:.4f} | regularizado {brecha_reg:.4f}')
+##### CELL 28 [code] #####
+# Interpretación cuantitativa de las curvas (se calcula con los resultados de esta ejecución)
+def rebote(va, ep):                    # cuánto sube la validación después de su mínimo
+    return va[-1] - min(va)
+def pendiente_final(va, n=10):         # cambio por época de la validación en las últimas n épocas
+    return float(np.polyfit(range(n), va[-n:], 1)[0])
+
+print('INTERPRETACIÓN DE LAS CURVAS')
+print(f'* Base: la validación toca su mínimo en la época {ep_base} ({best_base:.3f}) y termina en {va_base[-1]:.3f} '
+      f'(rebote {rebote(va_base, ep_base):+.3f}), mientras el entrenamiento sigue bajando hasta {tr_base[-1]:.3f}: '
+      f'la brecha val−train es {brecha_base:.3f}. Eso es sobreajuste (memoriza las series de entrenamiento).')
+print(f'* Regularizado: mínimo de validación en la época {ep_reg} ({best_reg:.3f}); termina en {va_reg[-1]:.3f} '
+      f'(rebote {rebote(va_reg, ep_reg):+.3f}); pendiente de validación en las últimas 10 épocas: {pendiente_final(va_reg):+.4f} por época; '
+      f'brecha val−train {brecha_reg:.3f}.')
+reduccion = 100 * (1 - rebote(va_reg, ep_reg) / max(rebote(va_base, ep_base), 1e-9))
+print(f'* El rebote de validación se reduce un {reduccion:.0f} % frente al modelo base.')
+if abs(pendiente_final(va_reg)) < 0.005 and rebote(va_reg, ep_reg) < 0.5 * rebote(va_base, ep_base):
+    print('  => La validación se estabiliza: el Dropout + weight_decay + red pequeña corrigen el sobreajuste.')
+else:
+    print('  => La validación AÚN no se estabiliza del todo: se documenta como limitación y se conserva el modelo de la época óptima (early stopping).')
+##### CELL 29 [markdown] #####
+## 11. Evaluación final en el conjunto de prueba (2021–2022)
+
+Se aplica `torch.sigmoid` al logit y se umbraliza en 0,5. Se reportan **matriz de confusión**, Accuracy, Precisión, Recall y F1 **de la clase «caída»**, y se compara con la línea base de persistencia. Además se define un **umbral operativo orientado a recall**, porque para la Secretaría el error caro es el **falso negativo** (no alertar una caída real). **Ese umbral se elige exclusivamente con la validación (2019–2020)**, minimizando un costo explícito (`COSTO_FN` × FN + `COSTO_FP` × FP), y se aplica **una sola vez** sobre prueba (2021–2022); no se hace ningún barrido sobre prueba.
+##### CELL 30 [code] #####
+proba_test = predecir(modelo_reg, X_test)
+pred_test = (proba_test >= 0.5).astype(int)
+pred_base_test = test.persistencia.fillna(0).astype(int).values
+
+res_test = pd.DataFrame([
+    metricas(y_test.ravel(), pred_base_test, 'Persistencia'),
+    metricas(y_test.ravel(), pred_test, 'MLP regularizado (umbral 0.5)'),
+])
+res_test['AUC'] = [np.nan, roc_auc_score(y_test, proba_test)]
+print('=== CONJUNTO DE PRUEBA (2021–2022) ===')
+print(res_test.round(3).to_string(index=False))
+
+print('\nMatriz de confusión — MLP (filas = real, columnas = predicho):')
+print(pd.DataFrame(confusion_matrix(y_test, pred_test, labels=[0, 1]),
+                   index=['Real sin caída', 'Real caída'], columns=['Pred. sin caída', 'Pred. caída']).to_string())
+##### CELL 31 [code] #####
+# Selección del umbral operativo SOLO con validación (2019-2020). Prueba no se toca.
+# Criterio de costo coherente con el argumento ético: un falso negativo cuesta COSTO_FN veces un falso positivo.
+COSTO_FN, COSTO_FP = 3, 1
+proba_val = predecir(modelo_reg, X_val)
+
+barrido = []
+for u in np.arange(0.20, 0.81, 0.05):
+    p = (proba_val >= u).astype(int)
+    m = metricas(y_val.ravel(), p, f'umbral {u:.2f}')
+    barrido.append({'umbral': round(u, 2), 'accuracy': m['accuracy'], 'recall_caida': m['recall_caida'],
+                    'precision_caida': m['precision_caida'], 'f1_caida': m['f1_caida'],
+                    'FN': m['FN'], 'FP': m['FP'], 'costo': COSTO_FN * m['FN'] + COSTO_FP * m['FP']})
+barrido = pd.DataFrame(barrido)
+print('Barrido de umbral en VALIDACIÓN:')
+print(barrido.round(3).to_string(index=False))
+
+# Menor costo en validación; a igual costo, el umbral más bajo (más recall)
+umbral_op = float(barrido.sort_values(['costo', 'umbral']).iloc[0].umbral)
+rec_pers_val = recall_score(y_val.ravel(), val.persistencia.values)
+rec_op_val = float(barrido.loc[barrido.umbral == umbral_op, 'recall_caida'].iloc[0])
+print(f'\nUmbral operativo (elegido en validación, costo FN:FP = {COSTO_FN}:{COSTO_FP}): {umbral_op:.2f}')
+print(f'Recall de caída en validación: MLP {rec_op_val:.3f} vs persistencia {rec_pers_val:.3f}')
+##### CELL 32 [code] #####
+# Matrices de confusión lado a lado: persistencia vs. MLP (umbral 0.5 y umbral operativo)
+pred_op = (proba_test >= umbral_op).astype(int)
+fig, ax = plt.subplots(1, 3, figsize=(14, 4.2))
+for a, (pred, titulo) in zip(ax, [(pred_base_test, 'Persistencia'),
+                                 (pred_test, 'MLP · umbral 0.50'),
+                                 (pred_op, f'MLP · umbral {umbral_op:.2f}')]):
+    cm = confusion_matrix(y_test, pred, labels=[0, 1])
+    a.imshow(cm, cmap='Greys', vmin=0, vmax=cm.max()*1.15)
+    for i in range(2):
+        for j in range(2):
+            a.text(j, i, f'{cm[i, j]:,}', ha='center', va='center', fontsize=14,
+                   color='white' if cm[i, j] > cm.max()*0.6 else PANTONE['primario'])
+    a.set_xticks([0, 1]); a.set_xticklabels(['Pred. 0', 'Pred. 1'])
+    a.set_yticks([0, 1]); a.set_yticklabels(['Real 0', 'Real 1'])
+    a.set_title(titulo); a.grid(False)
+plt.tight_layout(); plt.show()
+
+res_op = metricas(y_test.ravel(), pred_op, f'MLP (umbral {umbral_op:.2f})')
+print(pd.DataFrame([res_op]).round(3).to_string(index=False))
+##### CELL 33 [code] #####
+# Evaluación en validación (para verificar que el modelo no se ajustó a test)
+proba_val = predecir(modelo_reg, X_val)
+res_val = pd.DataFrame([
+    metricas(y_val.ravel(), val.persistencia.fillna(0).astype(int).values, 'Persistencia'),
+    metricas(y_val.ravel(), (proba_val >= 0.5).astype(int), 'MLP (umbral 0.5)'),
+])
+print('=== VALIDACIÓN (2019–2020) ===')
+print(res_val.round(3).to_string(index=False))
+##### CELL 34 [markdown] #####
+## 12. Análisis de errores: falsos negativos vs. falsos positivos
+
+* **Falso negativo (FN):** el modelo no alerta una caída que sí ocurrió. La Secretaría no moviliza apoyo, transporte ni asistencia técnica y el productor asume la pérdida sin acompañamiento. **Es el error más costoso.**
+* **Falso positivo (FP):** el modelo alerta una caída que no ocurre. Genera sobrecostos de logística y visitas técnicas innecesarias, pero el daño es reversible y de menor magnitud.
+
+Por eso el sistema se calibra con un **umbral que privilegia el recall** de la clase «caída», aceptando más falsos positivos.
+##### CELL 35 [code] #####
+err = test.copy()
+err['proba'] = proba_test
+err['pred'] = pred_op   # umbral operativo elegido en validación
+print(f'Análisis de errores con el umbral operativo ({umbral_op:.2f}).')
+fn = err[(err.y == 1) & (err.pred == 0)]
+fp = err[(err.y == 0) & (err.pred == 1)]
+
+print(f'Falsos negativos: {len(fn)} | Falsos positivos: {len(fp)}')
+print('\nMunicipios con más falsos negativos:')
+print(fn.groupby('municipio').size().sort_values(ascending=False).head(5).to_string())
+print('\nCultivos con más falsos negativos:')
+print(fn.groupby('cultivo').size().sort_values(ascending=False).head(5).to_string())
+print('\nCultivos con más falsos positivos:')
+print(fp.groupby('cultivo').size().sort_values(ascending=False).head(5).to_string())
+##### CELL 36 [markdown] #####
+## 13. Auditoría ética (Marco Ético para la IA en Colombia)
+
+| Riesgo | Consecuencia para la Secretaría y el productor | Control propuesto |
+| :--- | :--- | :--- |
+| **Falso negativo** (no alertar una caída real) | Sin apoyo oportuno: pérdida de cosecha, sobreprecio de abastecimiento, productores sin asistencia. | Umbral orientado a recall elegido en validación (costo FN:FP = 3:1); revisión humana de las alertas de alta probabilidad. |
+| **Falso positivo** (alertar sin caída) | Sobrecosto logístico y visitas innecesarias. | Segunda verificación con datos climáticos y de campo (Fase 2). |
+| **Sesgo territorial** | Municipios o cultivos con pocas observaciones reciben probabilidades menos fiables. | Reportar métricas por subregión y cultivo; no decidir sobre series con menos de 5 años. |
+| **Deriva temporal** | El patrón de caídas cambia (la prevalencia de caída difiere entre train, val y test; ver sección 5). | Reentrenamiento anual y monitoreo de recall por año. |
+| **Uso indebido** | Automatizar decisiones de crédito o compra sin criterio técnico. | El modelo es soporte a la decisión, no un dictamen. |
+
+Referencia: Guío Español, A., Tamayo Uribe, E. y Gómez Ayerbe, P. (2021). *Marco ético para la inteligencia artificial en Colombia*. Presidencia de la República.
+##### CELL 37 [markdown] #####
+## 14. Bitácora de uso de IA generativa (v2)
+
+| Prompt / Consulta | Respuesta de la IA | Decisión | Justificación técnico-ética |
+| :--- | :--- | :--- | :--- |
+| *«Entrena un MLP para predecir la producción en toneladas con municipio, cultivo y año»* (v1) | Regresión continua con `MSELoss`, salida lineal y partición aleatoria 70/15/15. | **Rechazada** | **Fallo real de la IA:** la regresión no responde a la pregunta de negocio (¿habrá caída?) y la partición aleatoria filtra años vecinos de la misma serie. Corregido en v2 con clasificación binaria y split cronológico. |
+| *«¿Cómo construyo la etiqueta de caída sin fuga de información?»* | Propuso `shift(1).rolling(5).median()` por serie antes de comparar con el 80 %. | **Aceptada** | Cumple la restricción del docente: la mediana usa solo años anteriores. Se añadió una prueba automática de no filtración. |
+| *«Escribe el bucle de entrenamiento en PyTorch para clasificación binaria»* | Devolvió un bucle con `nn.Sigmoid()` en el modelo y `BCEWithLogitsLoss`. | **Modificada** | Doble sigmoide: se eliminó la sigmoide del `forward` (salida = logit) y se aplica `torch.sigmoid` solo en evaluación. |
+| *«¿Cómo comparo el MLP con una línea base?»* | Propuso comparar solo con la clase mayoritaria. | **Modificada** | Se añadió la **persistencia** exigida por el docente y un barrido de umbral orientado al recall. |
+| *«Genera la tabla de métricas de prueba»* | Presentó Accuracy 0,97 sin especificar el conjunto. | **Rechazada** | Cifra no reproducible: se recalcularon todas las métricas sobre el conjunto de prueba 2021–2022 con semilla fija. |
+
+**Auditoría a la IA:** el fallo documentado es el de la v1 (regresión continua + partición aleatoria con fuga temporal). Se **reproduce con código en la celda siguiente** (partición aleatoria vs. cronológica, con el mismo clasificador) y se corrige en las secciones 4, 5 y 8.
+
+**Revisión posterior de la v2 (interacción adicional).**
+
+| Prompt / Consulta | Respuesta de la IA | Decisión | Justificación técnico-ética |
+| :--- | :--- | :--- | :--- |
+| *«Valida el cuaderno contra la rúbrica de la actividad»* | Detectó: umbral elegido barriendo sobre prueba, rezagos calculados tras filtrar (NaN→0), umbral que contradice el argumento ético, regularización que no estabiliza la validación y conclusión sin reconocer que el MLP no supera a la persistencia. | **Aceptada y verificada** | Se movió la selección del umbral a validación con un costo FN:FP explícito, se calcularon los rezagos sobre la serie completa, se probaron configuraciones con más Dropout y `weight_decay` y se reescribió la conclusión con las cifras de la ejecución. |
+##### CELL 38 [code] #####
+# AUDITORÍA A LA IA — reproducción del fallo de la v1 (partición aleatoria con fuga temporal)
+from sklearn.linear_model import LogisticRegression
+dm = df_model.copy()
+rng = np.random.RandomState(SEED)
+idx = rng.permutation(len(dm)); n_tr = int(0.7 * len(dm))
+rand_tr, rand_te = dm.iloc[idx[:n_tr]], dm.iloc[idx[n_tr:]]
+
+# (1) Fuga: ¿cuántas filas de prueba tienen su año vecino (t-1 o t+1) de la MISMA serie en entrenamiento?
+claves_tr = set(zip(rand_tr.id_municipio, rand_tr.cultivo, rand_tr.ciclo, rand_tr.anio))
+vecino = np.array([((r.id_municipio, r.cultivo, r.ciclo, r.anio - 1) in claves_tr) or
+                   ((r.id_municipio, r.cultivo, r.ciclo, r.anio + 1) in claves_tr) for r in rand_te.itertuples()])
+print(f'(1) Partición ALEATORIA 70/30: {vecino.mean():.1%} de las filas de prueba tienen un año vecino de su serie en entrenamiento.')
+
+# (2) Mismo clasificador, dos particiones
+def evalua(tr_df, te_df):
+    pre = ColumnTransformer([('num', StandardScaler(), num_cols),
+                             ('cat', OneHotEncoder(handle_unknown='ignore', sparse_output=False), cat_cols)])
+    Xa = pre.fit_transform(tr_df[num_cols + cat_cols]); Xb = pre.transform(te_df[num_cols + cat_cols])
+    clf = LogisticRegression(max_iter=2000, class_weight='balanced').fit(Xa, tr_df.y)
+    p = clf.predict(Xb)
+    return accuracy_score(te_df.y, p), recall_score(te_df.y, p)
+
+acc_r, rec_r = evalua(rand_tr, rand_te)
+acc_c, rec_c = evalua(dm[dm.anio <= 2018], dm[dm.anio >= 2021])
+print(f'(2) Regresión logística — partición aleatoria : accuracy {acc_r:.3f} | recall caída {rec_r:.3f}')
+print(f'    Regresión logística — partición cronológica: accuracy {acc_c:.3f} | recall caída {rec_c:.3f}')
+print('    La diferencia es la ventaja ilusoria que daba la v1 al mezclar años vecinos; la v2 (cronológica) mide el desempeño real.')
+##### CELL 39 [markdown] #####
+## 15. Conclusiones y transición a la Fase 2
+
+1. El problema se reformuló como **clasificación binaria** de caída de producción (umbral del 80 % de la mediana de los 5 años previos), sin filtración del año a predecir; rezagos y persistencia se calculan sobre la serie completa.
+2. La **partición cronológica** (≤2018 / 2019–2020 / ≥2021) mide el desempeño sobre años futuros; el **umbral operativo se elige en validación** y se aplica una sola vez en prueba.
+3. La **regularización** (red más pequeña, Dropout 0,4–0,5, `weight_decay`) se elige con validación y se interpreta con las curvas (sección 10).
+4. **Resultado frente a la línea base:** la celda siguiente compara MLP vs. persistencia con las cifras de esta ejecución y declara explícitamente en qué métricas el MLP gana y en cuáles pierde.
+5. El **falso negativo** es el error crítico para la Secretaría; por eso el umbral se elige con un costo FN:FP = 3:1 en validación.
+6. **Fase 2:** incorporar Sentinel-2 (NDVI con máscara de cultivo) y ERA5-Land por `(id_municipio, anio)`, declarando que varios cultivos del mismo municipio-año heredan el mismo vector climático.
+##### CELL 40 [code] #####
+# Conclusión honesta: MLP vs. persistencia en PRUEBA (cifras de esta ejecución)
+pers = metricas(y_test.ravel(), pred_base_test, 'Persistencia')
+mlp50 = metricas(y_test.ravel(), pred_test, 'MLP umbral 0.50')
+mlpop = metricas(y_test.ravel(), pred_op, f'MLP umbral operativo {umbral_op:.2f}')
+tabla = pd.DataFrame([pers, mlp50, mlpop]).set_index('modelo')[['accuracy', 'recall_caida', 'precision_caida', 'f1_caida', 'FN', 'FP']]
+print(tabla.round(3).to_string()); print()
+
+for nombre, m in [('MLP umbral 0.50', mlp50), (f'MLP umbral operativo {umbral_op:.2f}', mlpop)]:
+    gana = [k for k in ['accuracy', 'recall_caida', 'precision_caida', 'f1_caida'] if m[k] > pers[k]]
+    pierde = [k for k in ['accuracy', 'recall_caida', 'precision_caida', 'f1_caida'] if m[k] <= pers[k]]
+    print(f'{nombre}: supera a la persistencia en {gana or "ninguna métrica"}; no la supera en {pierde or "ninguna métrica"}.')
+
+if mlp50['accuracy'] < pers['accuracy'] and mlp50['f1_caida'] < pers['f1_caida']:
+    print('\nCONCLUSIÓN: el MLP NO supera a la línea base de persistencia en exactitud ni en F1. Su valor está en el recall de la clase caída '
+          '(menos falsos negativos), a costa de más falsos positivos. Con las variables tabulares de la Fase 1 la persistencia es una línea base fuerte; '
+          'la mejora esperada llega con la información adicional de la Fase 2 (NDVI y clima).')
+else:
+    print('\nCONCLUSIÓN: el MLP iguala o supera a la persistencia en exactitud o F1; se reporta junto con sus falsos positivos adicionales.')
+##### CELL 41 [code] #####
+# Resumen final para el informe
+resumen = {
+    'fecha_descarga': fecha_descarga,
+    'sha256_crudo': sha256_crudo,
+    'licencia': licencia,
+    'filas_crudas': int(len(df)),
+    'filas_etiquetables': int(len(df_model)),
+    'prevalencia_caida': round(float(df_model.y.mean()), 4),
+    'n_train': int(len(train)), 'n_val': int(len(val)), 'n_test': int(len(test)),
+    'epoca_optima_base': int(ep_base), 'epoca_optima_reg': int(ep_reg),
+    'umbral_operativo': umbral_op, 'umbral_elegido_en': 'validación (2019-2020)',
+    'test_persistencia': {k: (round(float(v), 4) if isinstance(v, float) else v)
+                          for k, v in metricas(y_test.ravel(), pred_base_test, 'persistencia').items()},
+    'test_mlp_050': {k: (round(float(v), 4) if isinstance(v, float) else v)
+                     for k, v in metricas(y_test.ravel(), pred_test, 'mlp').items()},
+    'test_mlp_operativo': {k: (round(float(v), 4) if isinstance(v, float) else v) for k, v in res_op.items()},
+    'auc_test': round(float(roc_auc_score(y_test, proba_test)), 4),
+}
+print(json.dumps(resumen, ensure_ascii=False, indent=2))
