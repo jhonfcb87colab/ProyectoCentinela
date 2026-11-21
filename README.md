@@ -75,9 +75,15 @@ ProyectoCentinela/
 ├── bitacora-ia fase1.md                  # Bitácora de IA · Fase 1 (E-1 a E-6)
 ├── bitacora-ia fase2.md                  # Bitácora de IA · Fase 2 (E-7 a E-18)
 ├── README.md
-├── coords_municipios_valle.csv           # 42 municipios · código, nombre, lat, lon
-├── clima_historico_valle_2016_2022.csv   # 588 filas · clima semestral ERA5
-├── manifiesto_chips.csv                  # 536 chips · bytes, SHA-256, dimensiones
+├── assets/                               # Insumos congelados y material de apoyo
+│   ├── coords_municipios_valle.csv       # 42 municipios · código, nombre, lat, lon
+│   ├── clima_historico_valle_2016_2022.csv  # 588 filas · clima semestral ERA5
+│   ├── manifiesto_chips.csv              # 536 chips · bytes, SHA-256, dimensiones
+│   ├── avance_clima_temp.csv             # Avance intermedio del clima (no lo usa el cuaderno)
+│   ├── Logo_USTA.png                     # Logo institucional del dashboard
+│   ├── _nb01_dump.txt · _nb02_dump.txt   # Volcados de texto de los cuadernos
+│   ├── _extracted_nb_details.json        # Detalle extraído de los cuadernos
+│   └── _guia_texto.txt                   # Texto de la guía del curso
 ├── dataset_imagenes_sentinel2/           # Chips PNG 224×224 (no versionados)
 ├── figuras/                              # Figuras de la Fase 1
 ├── figuras_fase2/                        # 21 figuras de la Fase 2
@@ -101,7 +107,7 @@ pip install -r requirements.txt  # torch, torchvision, pandas, numpy, scikit-lea
 jupyter lab 02_DEV_ACTIVIDAD_FASE_02.ipynb
 ```
 
-El cuaderno descarga la producción desde la API oficial de `datos.gov.co` (`8xap-gecf`) y usa los CSV congelados de clima y coordenadas. Los chips Sentinel-2 se leen de `dataset_imagenes_sentinel2/`; si faltan, el manifiesto indica qué archivo corresponde a cada llave.
+El cuaderno descarga la producción desde la API oficial de `datos.gov.co` (`8xap-gecf`) y usa los CSV congelados de clima y coordenadas en `assets/`. Los chips Sentinel-2 se leen de `dataset_imagenes_sentinel2/`; si faltan, el manifiesto indica qué archivo corresponde a cada llave.
 
 **Orden de ejecución:** secciones 1 → 7. Las celdas de verificación (`assert`) detienen la ejecución si la partición agrupada se rompe, si el escalador se reajusta con validación o prueba, o si el empalme con la Fase 1 deja de coincidir.
 
@@ -110,9 +116,9 @@ El cuaderno descarga la producción desde la API oficial de `datos.gov.co` (`8xa
 | Insumo | SHA-256 |
 | --- | --- |
 | Crudo `8xap-gecf` (3 106 210 B) | `5f2ec835628e8dc28768982a9756775e8962278b3f92ad472a46b61089ea562c` |
-| `clima_historico_valle_2016_2022.csv` | `0d368c4ec19ad99696d2c20086157ddf93c1a48a551ffc87475ecddff60d2a91` |
-| `coords_municipios_valle.csv` | `46e9e6a8ae628068bf2e38deca7997a66c06d0e9cc997a104f1115ea05d0b6dc` |
-| `manifiesto_chips.csv` | `df6f7485ab170b926aa28c7fcef656e65c558fc3e673733b9227561dbfec26db` |
+| `assets/clima_historico_valle_2016_2022.csv` | `0d368c4ec19ad99696d2c20086157ddf93c1a48a551ffc87475ecddff60d2a91` |
+| `assets/coords_municipios_valle.csv` | `46e9e6a8ae628068bf2e38deca7997a66c06d0e9cc997a104f1115ea05d0b6dc` |
+| `assets/manifiesto_chips.csv` | `df6f7485ab170b926aa28c7fcef656e65c558fc3e673733b9227561dbfec26db` |
 
 ---
 

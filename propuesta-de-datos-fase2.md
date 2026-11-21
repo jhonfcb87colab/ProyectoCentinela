@@ -119,7 +119,7 @@ Clave: (id_municipio, anio, semestre) — entidad = municipio (código del datas
 | 9 | Yumbo · 2021-S1 | `mun_76892_2021_S1.png` · 90 125 B · `d7884d7cff105426…` | 21,05 °C · 3 010,1 mm | `caida_mayoritaria` |
 | 10 | Yumbo · 2022-S1 | `mun_76892_2022_S1.png` · 91 799 B · `d8a11a2ab68e65eb…` | 20,57 °C · 3 512,9 mm | `caida_mayoritaria` |
 
-*Las diez filas son reales y se obtuvieron al cruzar `manifiesto_chips.csv` con `clima_historico_valle_2016_2022.csv` por la llave `(id_municipio, anio, semestre)`; los SHA-256 completos están en el manifiesto. La clase observada proviene de la etiqueta de tres clases construida en la celda 6 del cuaderno.*
+*Las diez filas son reales y se obtuvieron al cruzar `assets/manifiesto_chips.csv` con `assets/clima_historico_valle_2016_2022.csv` por la llave `(id_municipio, anio, semestre)`; los SHA-256 completos están en el manifiesto. La clase observada proviene de la etiqueta de tres clases construida en la celda 6 del cuaderno.*
 
 Código o consulta que produjo las filas: sección 2 del cuaderno (celdas 12–17), que construye `df_multi` con la llave `(id_municipio, anio, semestre)`, acopla chips y clima, y escribe el manifiesto por chip con bytes, SHA-256 y dimensiones.
 
@@ -130,9 +130,9 @@ Código o consulta que produjo las filas: sección 2 del cuaderno (celdas 12–1
 | Archivo (nombre exacto) | URL o DOI del productor primario | Fecha de descarga | Huella SHA-256 |
 | --- | --- | --- | --- |
 | `8xap-gecf` (respuesta JSON cruda de la API, 3 106 210 bytes) | https://www.datos.gov.co/api/v3/views/8xap-gecf/query.json | 2026-11-04 | `5f2ec835628e8dc28768982a9756775e8962278b3f92ad472a46b61089ea562c` |
-| `clima_historico_valle_2016_2022.csv` (588 filas) | https://open-meteo.com/en/docs/historical-weather-api (ERA5) | 2026-11-16 | `0d368c4ec19ad99696d2c20086157ddf93c1a48a551ffc87475ecddff60d2a91` |
-| `coords_municipios_valle.csv` (42 municipios) | https://nominatim.openstreetmap.org/ + dataset `8xap-gecf` | 2026-11-16 | `46e9e6a8ae628068bf2e38deca7997a66c06d0e9cc997a104f1115ea05d0b6dc` |
-| `manifiesto_chips.csv` (536 chips) | https://dataspace.copernicus.eu/ (Sentinel-2 TCI) | 2026-11-16 | `df6f7485ab170b926aa28c7fcef656e65c558fc3e673733b9227561dbfec26db` |
+| `assets/clima_historico_valle_2016_2022.csv` (588 filas) | https://open-meteo.com/en/docs/historical-weather-api (ERA5) | 2026-11-16 | `0d368c4ec19ad99696d2c20086157ddf93c1a48a551ffc87475ecddff60d2a91` |
+| `assets/coords_municipios_valle.csv` (42 municipios) | https://nominatim.openstreetmap.org/ + dataset `8xap-gecf` | 2026-11-16 | `46e9e6a8ae628068bf2e38deca7997a66c06d0e9cc997a104f1115ea05d0b6dc` |
+| `assets/manifiesto_chips.csv` (536 chips) | https://dataspace.copernicus.eu/ (Sentinel-2 TCI) | 2026-11-16 | `df6f7485ab170b926aa28c7fcef656e65c558fc3e673733b9227561dbfec26db` |
 
 2. **Descarga trazable:** celda 5 del cuaderno: `requests.get(ENDPOINT)` a la API oficial de datos.gov.co (Socrata), con fecha UTC, tamaño del JSON crudo y SHA-256 calculado antes de transformar; la búsqueda de «kaggle» en el cuaderno (celda 6) devuelve **0 resultados** y la conclusión escrita es «la base se obtiene de la API oficial del portal; no se usó Kaggle ni espejos del reto».
 3. **Búsqueda declarada de espejos** (2026-11-04): consulta a la API de Kaggle `https://www.kaggle.com/api/v1/datasets/list?search=produccion%20frutales%20valle%20del%20cauca` → **sin coincidencias (0 resultados)**.

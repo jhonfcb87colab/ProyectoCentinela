@@ -8040,14 +8040,15 @@ jupyter<span class="w"> </span>nbconvert<span class="w"> </span>--to<span class=
 <span class="c1"># Rutas del proyecto</span>
 <span class="c1"># ---------------------------------------------------------------------------</span>
 <span class="n">BASE</span> <span class="o">=</span> <span class="n">Path</span><span class="o">.</span><span class="n">cwd</span><span class="p">()</span>
+<span class="n">DIR_ASSETS</span> <span class="o">=</span> <span class="n">BASE</span> <span class="o">/</span> <span class="s2">"assets"</span>
 <span class="n">DIR_IMG</span> <span class="o">=</span> <span class="n">BASE</span> <span class="o">/</span> <span class="s2">"dataset_imagenes_sentinel2"</span>
 <span class="n">DIR_PESOS</span> <span class="o">=</span> <span class="n">BASE</span> <span class="o">/</span> <span class="s2">"pesos_fase2"</span>
 <span class="n">DIR_FIG</span> <span class="o">=</span> <span class="n">BASE</span> <span class="o">/</span> <span class="s2">"figuras_fase2"</span>
-<span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="p">(</span><span class="n">DIR_PESOS</span><span class="p">,</span> <span class="n">DIR_FIG</span><span class="p">):</span>
+<span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="p">(</span><span class="n">DIR_ASSETS</span><span class="p">,</span> <span class="n">DIR_PESOS</span><span class="p">,</span> <span class="n">DIR_FIG</span><span class="p">):</span>
     <span class="n">d</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
-<span class="n">CSV_CLIMA</span> <span class="o">=</span> <span class="n">BASE</span> <span class="o">/</span> <span class="s2">"clima_historico_valle_2016_2022.csv"</span>
-<span class="n">CSV_COORDS</span> <span class="o">=</span> <span class="n">BASE</span> <span class="o">/</span> <span class="s2">"coords_municipios_valle.csv"</span>
+<span class="n">CSV_CLIMA</span> <span class="o">=</span> <span class="n">DIR_ASSETS</span> <span class="o">/</span> <span class="s2">"clima_historico_valle_2016_2022.csv"</span>
+<span class="n">CSV_COORDS</span> <span class="o">=</span> <span class="n">DIR_ASSETS</span> <span class="o">/</span> <span class="s2">"coords_municipios_valle.csv"</span>
 
 <span class="c1"># ---------------------------------------------------------------------------</span>
 <span class="c1"># Paleta institucional (azul USTA + acentos)</span>
@@ -9547,7 +9548,7 @@ Empalme Fase 1 -&gt; Fase 2 verificado sobre el código, no sobre el texto.
         <span class="s2">"licencia"</span><span class="p">:</span> <span class="s2">"Copernicus Sentinel-2 (uso libre con atribución)"</span><span class="p">,</span>
     <span class="p">})</span>
 <span class="n">manifiesto_chips</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">registros</span><span class="p">)</span>
-<span class="n">manifiesto_chips</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">BASE</span> <span class="o">/</span> <span class="s2">"manifiesto_chips.csv"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">manifiesto_chips</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">DIR_ASSETS</span> <span class="o">/</span> <span class="s2">"manifiesto_chips.csv"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Chips inventariados : </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">manifiesto_chips</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Dimensiones únicas  : </span><span class="si">{</span><span class="n">manifiesto_chips</span><span class="p">[[</span><span class="s1">'ancho_px'</span><span class="p">,</span><span class="s1">'alto_px'</span><span class="p">]]</span><span class="o">.</span><span class="n">drop_duplicates</span><span class="p">()</span><span class="o">.</span><span class="n">values</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>

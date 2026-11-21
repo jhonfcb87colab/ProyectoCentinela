@@ -80,14 +80,14 @@ torch.set_num_threads(min(8, os.cpu_count() or 1))
 # Rutas del proyecto
 # ---------------------------------------------------------------------------
 BASE = Path.cwd()
-DIR_IMG = BASE / &quot;dataset_imagenes_sentinel2&quot;
+DIR_ASSETS = BASE / &quot;assets&quot;
 DIR_PESOS = BASE / &quot;pesos_fase2&quot;
 DIR_FIG = BASE / &quot;figuras_fase2&quot;
-for d in (DIR_PESOS, DIR_FIG):
+for d in (DIR_ASSETS, DIR_PESOS, DIR_FIG):
     d.mkdir(exist_ok=True)
 
-CSV_CLIMA = BASE / &quot;clima_historico_valle_2016_2022.csv&quot;
-CSV_COORDS = BASE / &quot;coords_municipios_valle.csv&quot;
+CSV_CLIMA = DIR_ASSETS / &quot;clima_historico_valle_2016_2022.csv&quot;
+CSV_COORDS = DIR_ASSETS / &quot;coords_municipios_valle.csv&quot;
 
 # ---------------------------------------------------------------------------
 # Paleta institucional (azul USTA + acentos)
@@ -388,7 +388,7 @@ for _, r in df_multi.iterrows():
         &quot;licencia&quot;: &quot;Copernicus Sentinel-2 (uso libre con atribución)&quot;,
     })
 manifiesto_chips = pd.DataFrame(registros)
-manifiesto_chips.to_csv(BASE / &quot;manifiesto_chips.csv&quot;, index=False)
+manifiesto_chips.to_csv(DIR_ASSETS / &quot;manifiesto_chips.csv&quot;, index=False)
 
 print(f&quot;Chips inventariados : {len(manifiesto_chips)}&quot;)
 print(f&quot;Dimensiones únicas  : {manifiesto_chips[[&#x27;ancho_px&#x27;,&#x27;alto_px&#x27;]].drop_duplicates().values.tolist()}&quot;)
@@ -1308,7 +1308,7 @@ for _, r in df_multi.iterrows():
         &quot;licencia&quot;: &quot;Copernicus Sentinel-2 (uso libre con atribución)&quot;,
     })
 manifiesto_chips = pd.DataFrame(registros)
-manifiesto_chips.to_csv(BASE / &quot;manifiesto_chips.csv&quot;, index=False)
+manifiesto_chips.to_csv(DIR_ASSETS / &quot;manifiesto_chips.csv&quot;, index=False)
 
 print(f&quot;Chips inventariados : {len(manifiesto_chips)}&quot;)
 print(f&quot;Dimensiones únicas  : {manifiesto_chips[[&#x27;ancho_px&#x27;,&#x27;alto_px&#x27;]].drop_duplicates().values.tolist()}&quot;)
